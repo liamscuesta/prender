@@ -1,0 +1,374 @@
+// =====================================================================
+//  compleet.cpp  -  Traductor del idioma COMPLEET a C++
+//
+//  Uso:
+//      compleet programa.compleet
+//
+//  Lee el archivo escrito en Compleet y crea "programa.cpp".
+//  Despues se compila normal con:  g++ programa.cpp -o programa
+// =====================================================================
+
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <map>
+#include <set>
+#include <cstdlib>
+#include <cctype>
+
+// ---------------------------------------------------------------------
+// 1) TOKEN: una "pieza" de una linea de codigo.
+//    Ejemplo:  imp // "hola" ;   tiene 4 tokens:
+//    [imp] [//] ["hola"] [;]
+// ---------------------------------------------------------------------
+struct Token {
+    std::string tipo;          // "palabra", "numero", "texto", "simbolo" o "comentario"
+    std::string valor;         // lo que esta escrito
+    std::string espacioAntes;  // los espacios que habia antes (para respetar tu formato)
+};
+
+// ---------------------------------------------------------------------
+// 2) DICCIONARIOS del idioma
+// ---------------------------------------------------------------------
+
+// Palabra de Compleet  ->  palabra de C++
+std::map<std::string, std::string> traducciones = {
+    {"prin",     "int main()"},
+    {"nume",     "int"},
+    {"decim",    "float"},
+    {"decimg",   "double"},
+    {"sin",      "bool"},
+    {"escrit",   "std::string"},
+    {"ver",      "true"},
+    {"fal",      "false"},
+    {"si",       "if"},
+    {"sino",     "else"},
+    {"por",      "for"},
+    {"mientras", "while"},
+    {"devol",    "return"},
+    {"retend",   "void"},
+    {"imp",      "std::cout"},
+    {"gard",     "std::cin"},
+    {"inl",      "std::endl"},
+    {"sinalfa",  "std::boolalpha"},
+    {"nsinalfa", "std::noboolalpha"},
+    {"clue",     "srand"},
+    {"tiempo",   "time"},
+    {"azar",     "rand() %"},
+};
+
+// "activar X"  ->  #include de C++
+std::map<std::string, std::string> bibliotecas = {
+    {"text",   "<iostream>"},
+    {"escrit", "<string>"},
+    {"azar",   "<cstdlib>"},
+    {"tiempo", "<ctime>"},
+};
+
+// Palabra  ->  biblioteca que necesita estar activada para usarla
+std::map<std::string, std::string> necesita = {
+    {"imp",      "text"},
+    {"gard",     "text"},
+    {"inl",      "text"},
+    {"sinalfa",  "text"},
+    {"nsinalfa", "text"},
+    {"escrit",   "escrit"},
+    {"clue",     "azar"},
+    {"azar",     "azar"},
+    {"tiempo",   "tiempo"},
+};
+
+// Simbolos de 2 caracteres (hay que mirarlos antes que los de 1)
+std::set<std::string> simbolosDobles = {
+    "//", "=>", "=<", "==", "!=", "&&", "||", "++", "--",
+    "+=", "-=", "*=", "/=", "%=", "<=", ">=", "<<", ">>"
+};
+
+// ---------------------------------------------------------------------
+// 3) ERRORES: muestra el mensaje y termina el programa
+// ---------------------------------------------------------------------
+void error(int numLinea, const std::string& mensaje) {
+    std::cerr << "Error en la linea " << numLinea << ": " << mensaje << std::endl;
+    std::exit(1);
+}
+
+// ---------------------------------------------------------------------
+// 4) LEXER: corta una linea en tokens
+// ---------------------------------------------------------------------
+bool esLetra(char c) {
+    unsigned char u = (unsigned char)c;
+    return std::isalpha(u) || c == '_' || u >= 128;   // u >= 128: letras con tilde, ñ...
+}
+
+bool esDigito(char c) {
+    return std::isdigit((unsigned char)c);
+}
+
+std::vector<Token> separarEnTokens(const std::string& linea, int numLinea) {
+    std::vector<Token> tokens;
+    size_t i = 0;
+
+    while (i < linea.size()) {
+        // Guardamos los espacios que hay antes del token
+        std::string espacios = "";
+        while (i < linea.size() && (linea[i] == ' ' || linea[i] == '\t' || linea[i] == '\r')) {
+            if (linea[i] != '\r') espacios += linea[i];
+            i++;
+        }
+        if (i >= linea.size()) break;
+
+        Token t;
+        t.espacioAntes = espacios;
+        char c = linea[i];
+
+        if (c == '"') {
+            // ---- TEXTO entre comillas: se copia tal cual ----
+            size_t inicio = i;
+            i++;
+            while (i < linea.size() && linea[i] != '"') {
+                if (linea[i] == '\\') i++;     // saltar \" o \n dentro del texto
+                i++;
+            }
+            if (i >= linea.size()) error(numLinea, "falta cerrar las comillas \"");
+            i++;                                // la comilla de cierre
+            t.tipo = "texto";
+            t.valor = linea.substr(inicio, i - inicio);
+        }
+        else if (c == '\\' && i + 1 < linea.size() && linea[i + 1] == '\\') {
+            // ---- COMENTARIO  \\  : todo lo que queda de la linea ----
+            t.tipo = "comentario";
+            t.valor = linea.substr(i + 2);
+            i = linea.size();
+        }
+        else if (esDigito(c)) {
+            // ---- NUMERO: 120, 3.14 ----
+            size_t inicio = i;
+            while (i < linea.size() && (esDigito(linea[i]) || linea[i] == '.')) i++;
+            t.tipo = "numero";
+            t.valor = linea.substr(inicio, i - inicio);
+        }
+        else if (esLetra(c)) {
+            // ---- PALABRA: imp, pasajeros, si... ----
+            size_t inicio = i;
+            while (i < linea.size() && (esLetra(linea[i]) || esDigito(linea[i]))) i++;
+            t.tipo = "palabra";
+            t.valor = linea.substr(inicio, i - inicio);
+        }
+        else {
+            // ---- SIMBOLO: primero probamos los de 2 caracteres ----
+            std::string dos = linea.substr(i, 2);
+            if (simbolosDobles.count(dos)) {
+                t.valor = dos;
+                i += 2;
+            } else {
+                t.valor = std::string(1, c);
+                i += 1;
+            }
+            t.tipo = "simbolo";
+        }
+
+        tokens.push_back(t);
+    }
+    return tokens;
+}
+
+// ---------------------------------------------------------------------
+// 5) Cuenta los espacios del inicio de la linea (la sangria)
+// ---------------------------------------------------------------------
+int contarSangria(const std::string& linea) {
+    int n = 0;
+    while (n < (int)linea.size() && (linea[n] == ' ' || linea[n] == '\t')) n++;
+    return n;
+}
+
+// ---------------------------------------------------------------------
+// 6) TRADUCTOR: recorre todas las lineas y las convierte a C++
+// ---------------------------------------------------------------------
+std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
+    std::vector<std::string> salida;
+
+    std::set<std::string> activadas;  // bibliotecas activadas con "activar"
+
+    // Bloques abiertos con ':'  (sangria y linea donde se abrieron)
+    std::vector<int> sangriaBloques;
+    std::vector<int> lineaBloques;
+
+    // Para saber que significa cada '//'
+    std::string modoFlujo = "";       // "<<" despues de imp, ">>" despues de gard
+    int profundidad = 0;              // cuantos parentesis ( hay abiertos
+    std::vector<int> preguntas;       // profundidad de cada '?' que espera su '//'
+
+    for (size_t n = 0; n < lineas.size(); n++) {
+        int numLinea = (int)n + 1;
+        const std::string& linea = lineas[n];
+        std::vector<Token> tokens = separarEnTokens(linea, numLinea);
+
+        // Tokens "de verdad" (sin contar el comentario)
+        std::vector<Token> codigo;
+        for (const Token& t : tokens)
+            if (t.tipo != "comentario") codigo.push_back(t);
+
+        // ---- Linea vacia o solo comentario: se copia ----
+        if (codigo.empty()) {
+            std::string res = "";
+            for (const Token& t : tokens)
+                res += t.espacioAntes + "//" + t.valor;
+            salida.push_back(res);
+            continue;
+        }
+
+        int sangria = contarSangria(linea);
+
+        // ---- Linea que es solo ':'  ->  cierre de bloque  } ----
+        if (codigo.size() == 1 && codigo[0].valor == ":") {
+            if (sangriaBloques.empty())
+                error(numLinea, "hay un ':' de cierre pero no hay ningun bloque abierto");
+            if (sangria != sangriaBloques.back())
+                error(numLinea, "el ':' de cierre debe tener la misma sangria que la linea "
+                                + std::to_string(lineaBloques.back()) + " donde se abrio el bloque");
+            sangriaBloques.pop_back();
+            lineaBloques.pop_back();
+            modoFlujo = "";
+
+            std::string res = codigo[0].espacioAntes + "}";
+            for (const Token& t : tokens)
+                if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+            salida.push_back(res);
+            continue;
+        }
+
+        // ---- Revisar sangria dentro de un bloque ----
+        if (!sangriaBloques.empty() && sangria <= sangriaBloques.back())
+            error(numLinea, "falta sangria: esta linea esta dentro del bloque abierto en la linea "
+                            + std::to_string(lineaBloques.back()));
+
+        // ---- activar X  ->  #include <...> ----
+        if (codigo[0].valor == "activar") {
+            if (codigo.size() != 2 || codigo[1].tipo != "palabra")
+                error(numLinea, "se escribe asi: activar text   (sin ';')");
+            std::string nombre = codigo[1].valor;
+            if (!bibliotecas.count(nombre))
+                error(numLinea, "no existe la biblioteca '" + nombre + "'");
+            activadas.insert(nombre);
+
+            std::string res = codigo[0].espacioAntes + "#include " + bibliotecas[nombre];
+            for (const Token& t : tokens)
+                if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+            salida.push_back(res);
+            continue;
+        }
+
+        // ---- Linea normal: traducir token por token ----
+        std::string res = "";
+        for (size_t k = 0; k < tokens.size(); k++) {
+            const Token& t = tokens[k];
+            std::string traducido = t.valor;
+
+            if (t.tipo == "comentario") {
+                traducido = "//" + t.valor;
+            }
+            else if (t.tipo == "palabra") {
+                // ¿Esta activada su biblioteca?
+                if (necesita.count(t.valor) && !activadas.count(necesita[t.valor]))
+                    error(numLinea, "para usar '" + t.valor + "' primero escribe: activar "
+                                    + necesita[t.valor]);
+
+                if (t.valor == "imp")  modoFlujo = "<<";
+                if (t.valor == "gard") modoFlujo = ">>";
+
+                if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
+            }
+            else if (t.tipo == "simbolo") {
+                if (t.valor == "=>") traducido = ">=";
+                else if (t.valor == "=<") traducido = "<=";
+                else if (t.valor == "(") profundidad++;
+                else if (t.valor == ")") profundidad--;
+                else if (t.valor == "?") preguntas.push_back(profundidad);
+                else if (t.valor == ";") modoFlujo = "";
+                else if (t.valor == "//") {
+                    if (!preguntas.empty() && preguntas.back() == profundidad) {
+                        traducido = ":";                 //  cond ? a // b
+                        preguntas.pop_back();
+                    } else if (modoFlujo != "") {
+                        traducido = modoFlujo;           //  imp // ...   o   gard // ...
+                    } else {
+                        error(numLinea, "'//' solo se puede usar con imp, gard o en  cond ? a // b");
+                    }
+                }
+                else if (t.valor == ":") {
+                    // Solo vale al final de la linea, para abrir un bloque
+                    bool esUltimo = true;
+                    for (size_t j = k + 1; j < tokens.size(); j++)
+                        if (tokens[j].tipo != "comentario") esUltimo = false;
+                    if (!esUltimo)
+                        error(numLinea, "':' solo va al final de la linea para abrir un bloque "
+                                        "(en el operador ? se usa //)");
+                    traducido = "{";
+                    sangriaBloques.push_back(sangria);
+                    lineaBloques.push_back(numLinea);
+                    modoFlujo = "";
+                }
+            }
+            res += t.espacioAntes + traducido;
+        }
+        salida.push_back(res);
+    }
+
+    // ---- Al terminar, no puede quedar ningun bloque abierto ----
+    if (!sangriaBloques.empty())
+        error(lineaBloques.back(), "a este bloque le falta su ':' de cierre");
+
+    return salida;
+}
+
+// ---------------------------------------------------------------------
+// 7) MAIN: leer archivo, traducir, guardar .cpp
+// ---------------------------------------------------------------------
+int main(int argc, char* argv[]) {
+    if (argc != 2) {
+        std::cout << "Uso: compleet programa.compleet" << std::endl;
+        return 1;
+    }
+
+    std::string entrada = argv[1];
+
+    // Nombre del archivo de salida: mismo nombre pero con .cpp
+    std::string base = entrada;
+    size_t barra = base.find_last_of("/\\");
+    size_t punto = base.find_last_of('.');
+    if (punto != std::string::npos && (barra == std::string::npos || punto > barra))
+        base = base.substr(0, punto);
+    std::string salidaNombre = base + ".cpp";
+
+    if (salidaNombre == entrada) {
+        std::cerr << "Error: el archivo de entrada no puede ser un .cpp" << std::endl;
+        return 1;
+    }
+
+    // Leer todas las lineas
+    std::ifstream archivo(entrada);
+    if (!archivo) {
+        std::cerr << "Error: no se pudo abrir '" << entrada << "'" << std::endl;
+        return 1;
+    }
+    std::vector<std::string> lineas;
+    std::string linea;
+    while (std::getline(archivo, linea)) lineas.push_back(linea);
+    archivo.close();
+
+    // Traducir
+    std::vector<std::string> resultado = traducir(lineas);
+
+    // Guardar el .cpp
+    std::ofstream salida(salidaNombre);
+    if (!salida) {
+        std::cerr << "Error: no se pudo crear '" << salidaNombre << "'" << std::endl;
+        return 1;
+    }
+    for (const std::string& l : resultado) salida << l << "\n";
+    salida.close();
+
+    std::cout << "Listo! Se creo " << salidaNombre << std::endl;
+    return 0;
+}

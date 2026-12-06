@@ -1,0 +1,32 @@
+activar text
+activar azar
+activar tiempo
+
+\\ Programa del bus
+prin :
+    sin puertasAbiertas = ver;
+    sin pasajePagado = fal;
+    sin llavePuesta = ver;
+    nume pasajeros = 0;
+    clue (tiempo(0));
+
+    imp // sinalfa;
+    imp // "puertas abiertas: " // puertasAbiertas // inl;
+    imp // "pasaje pagado: " // pasajePagado // inl;
+    imp // nsinalfa;
+    imp // "carro encendido: " // llavePuesta // inl;
+
+    si (puertasAbiertas == ver) :
+        nume subirPasj = azar 120 + 1;
+        pasajeros += subirPasj;
+        imp // "pasajeros subiendose... : " // pasajeros // inl;
+
+        imp // "cerrando puertas..." // inl;
+        puertasAbiertas = fal;
+        imp // "puertas cerradas" // inl;
+    :
+
+    imp // (pasajeros => 100 ? "bus lleno" // "bus alimentándose" ) // inl;
+
+    devol 0;
+:
