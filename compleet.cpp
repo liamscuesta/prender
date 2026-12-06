@@ -56,6 +56,16 @@ std::map<std::string, std::string> traducciones = {
     {"clue",     "srand"},
     {"tiempo",   "time"},
     {"azar",     "rand() %"},
+    {"elev",     "std::pow"},
+    {"raiz",     "std::sqrt"},
+    {"raizc",    "std::cbrt"},
+    {"hipot",    "std::hypot"},
+    {"valab",    "std::abs"},
+    {"residuo",  "std::fmod"},
+    {"techo",    "std::ceil"},
+    {"piso",     "std::floor"},
+    {"redond",   "std::round"},
+    {"entero",   "std::trunc"},
 };
 
 // "agregar X"  ->  #include de C++
@@ -78,6 +88,16 @@ std::map<std::string, std::string> necesita = {
     {"clue",     "azar"},
     {"azar",     "azar"},
     {"tiempo",   "tiempo"},
+    {"elev",     "mates"},
+    {"raiz",     "mates"},
+    {"raizc",    "mates"},
+    {"hipot",    "mates"},
+    {"valab",    "mates"},
+    {"residuo",  "mates"},
+    {"techo",    "mates"},
+    {"piso",     "mates"},
+    {"redond",   "mates"},
+    {"entero",   "mates"},
 };
 
 // Simbolos de 2 caracteres (hay que mirarlos antes que los de 1)
