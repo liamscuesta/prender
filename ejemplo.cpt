@@ -3,7 +3,7 @@ agregar azar
 agregar tiempo
 
 \\ Programa del bus
-prin :
+iniciar :
     sin puertasAbiertas = ver;
     sin pasajePagado = fal;
     sin llavePuesta = ver;

@@ -34,7 +34,7 @@ struct Token {
 
 // Palabra de Compleet  ->  palabra de C++
 std::map<std::string, std::string> traducciones = {
-    {"prin",     "int main()"},
+    {"iniciar",  "int main()"},
     {"nume",     "int"},
     {"decim",    "float"},
     {"decimg",   "double"},
@@ -304,6 +304,10 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 if (necesita.count(t.valor) && !activadas.count(necesita[t.valor]))
                     error(numLinea, "para usar '" + t.valor + "' primero escribe: agregar "
                                     + necesita[t.valor]);
+
+                // ---- "prin" ya no existe: ahora es "iniciar" ----
+                if (t.valor == "prin")
+                    error(numLinea, "'prin' ya no existe, ahora se escribe: iniciar");
 
                 if (t.valor == "imp")  modoFlujo = "<<";
                 if (t.valor == "gard") modoFlujo = ">>";
