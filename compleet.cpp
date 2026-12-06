@@ -2,9 +2,9 @@
 //  compleet.cpp  -  Traductor del idioma COMPLEET a C++
 //
 //  Uso:
-//      compleet programa.compleet
+//      compleet programa.cpt
 //
-//  Lee el archivo escrito en Compleet, crea "programa.cpp",
+//  Lee el archivo escrito en Compleet, crea "programa_traducido.cpp",
 //  lo compila con g++ y lo ejecuta.
 // =====================================================================
 
@@ -332,7 +332,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
 // ---------------------------------------------------------------------
 int main(int argc, char* argv[]) {
     if (argc != 2) {
-        std::cout << "Uso: compleet programa.compleet" << std::endl;
+        std::cout << "Uso: compleet programa.cpt" << std::endl;
         return 1;
     }
 
@@ -344,7 +344,7 @@ int main(int argc, char* argv[]) {
     size_t punto = base.find_last_of('.');
     if (punto != std::string::npos && (barra == std::string::npos || punto > barra))
         base = base.substr(0, punto);
-    std::string salidaNombre = base + ".cpp";
+    std::string salidaNombre = base + "_traducido.cpp";
 
     if (salidaNombre == entrada) {
         std::cerr << "Error: el archivo de entrada no puede ser un .cpp" << std::endl;
