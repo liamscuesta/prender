@@ -259,6 +259,12 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             continue;
         }
 
+        // ---- Revisar el ';' del final ----
+        // Toda linea normal termina en ';', salvo las que abren un bloque con ':'
+        std::string ultimo = codigo.back().valor;
+        if (ultimo != ";" && ultimo != ":")
+            error(numLinea, "falta el ';' al final de la linea");
+
         // ---- Linea normal: traducir token por token ----
         std::string res = "";
         for (size_t k = 0; k < tokens.size(); k++) {
