@@ -288,6 +288,16 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 if (t.valor == "imp")  modoFlujo = "<<";
                 if (t.valor == "gard") modoFlujo = ">>";
 
+                // ---- else if: se escribe "sino cumplir" ----
+                bool despuesDeSino = (k > 0 && tokens[k - 1].valor == "sino");
+                if (t.valor == "si" && despuesDeSino)
+                    error(numLinea, "error de sintaxis: en Compleet se escribe sino cumplir (no sino si)");
+                if (t.valor == "cumplir") {
+                    if (!despuesDeSino)
+                        error(numLinea, "'cumplir' solo va despues de sino:  sino cumplir (...) :");
+                    traducido = "if";
+                }
+
                 if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
             }
             else if (t.tipo == "simbolo") {

@@ -1,6 +1,6 @@
-activar text
-activar azar
-activar tiempo
+agregar text
+agregar azar
+agregar tiempo
 
 \\ Programa del bus
 prin :
