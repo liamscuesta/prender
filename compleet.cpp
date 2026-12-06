@@ -58,15 +58,16 @@ std::map<std::string, std::string> traducciones = {
     {"azar",     "rand() %"},
 };
 
-// "activar X"  ->  #include de C++
+// "agregar X"  ->  #include de C++
 std::map<std::string, std::string> bibliotecas = {
     {"text",   "<iostream>"},
     {"escrit", "<string>"},
     {"azar",   "<cstdlib>"},
     {"tiempo", "<ctime>"},
+    {"mates",  "<cmath>"},
 };
 
-// Palabra  ->  biblioteca que necesita estar activada para usarla
+// Palabra  ->  biblioteca que necesita estar agregada para usarla
 std::map<std::string, std::string> necesita = {
     {"imp",      "text"},
     {"gard",     "text"},
@@ -188,7 +189,7 @@ int contarSangria(const std::string& linea) {
 std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     std::vector<std::string> salida;
 
-    std::set<std::string> activadas;  // bibliotecas activadas con "activar"
+    std::set<std::string> activadas;  // bibliotecas agregadas con "agregar"
 
     // Bloques abiertos con ':'  (sangria y linea donde se abrieron)
     std::vector<int> sangriaBloques;
@@ -243,10 +244,14 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             error(numLinea, "falta sangria: esta linea esta dentro del bloque abierto en la linea "
                             + std::to_string(lineaBloques.back()));
 
-        // ---- activar X  ->  #include <...> ----
-        if (codigo[0].valor == "activar") {
+        // ---- "activar" ya no existe: ahora es "agregar" ----
+        if (codigo[0].valor == "activar")
+            error(numLinea, "'activar' ya no existe, ahora se escribe: agregar");
+
+        // ---- agregar X  ->  #include <...> ----
+        if (codigo[0].valor == "agregar") {
             if (codigo.size() != 2 || codigo[1].tipo != "palabra")
-                error(numLinea, "se escribe asi: activar text   (sin ';')");
+                error(numLinea, "se escribe asi: agregar text   (sin ';')");
             std::string nombre = codigo[1].valor;
             if (!bibliotecas.count(nombre))
                 error(numLinea, "no existe la biblioteca '" + nombre + "'");
@@ -277,7 +282,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             else if (t.tipo == "palabra") {
                 // ¿Esta activada su biblioteca?
                 if (necesita.count(t.valor) && !activadas.count(necesita[t.valor]))
-                    error(numLinea, "para usar '" + t.valor + "' primero escribe: activar "
+                    error(numLinea, "para usar '" + t.valor + "' primero escribe: agregar "
                                     + necesita[t.valor]);
 
                 if (t.valor == "imp")  modoFlujo = "<<";
