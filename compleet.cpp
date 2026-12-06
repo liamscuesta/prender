@@ -4,8 +4,8 @@
 //  Uso:
 //      compleet programa.compleet
 //
-//  Lee el archivo escrito en Compleet y crea "programa.cpp".
-//  Despues se compila normal con:  g++ programa.cpp -o programa
+//  Lee el archivo escrito en Compleet, crea "programa.cpp",
+//  lo compila con g++ y lo ejecuta.
 // =====================================================================
 
 #include <iostream>
@@ -282,6 +282,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             else if (t.tipo == "simbolo") {
                 if (t.valor == "=>") traducido = ">=";
                 else if (t.valor == "=<") traducido = "<=";
+                // Simbolos de C++ que en Compleet se escriben diferente
+                else if (t.valor == ">=") error(numLinea, "error de sintaxis: en Compleet se escribe => (no >=)");
+                else if (t.valor == "<=") error(numLinea, "error de sintaxis: en Compleet se escribe =< (no <=)");
+                else if (t.valor == "<<" || t.valor == ">>")
+                    error(numLinea, "error de sintaxis: en Compleet se escribe // (no " + t.valor + ")");
                 else if (t.valor == "(") profundidad++;
                 else if (t.valor == ")") profundidad--;
                 else if (t.valor == "?") preguntas.push_back(profundidad);
@@ -370,5 +375,28 @@ int main(int argc, char* argv[]) {
     salida.close();
 
     std::cout << "Listo! Se creo " << salidaNombre << std::endl;
+
+    // Compilar con g++
+    // std::system() ejecuta un comando como si lo escribieras en la terminal
+#ifdef _WIN32
+    std::string ejecutable = base + ".exe";
+    std::string ejecutar = "\"" + ejecutable + "\"";
+#else
+    std::string ejecutable = base;
+    std::string ejecutar = (base.find('/') == std::string::npos) ? "./" + base : base;
+    ejecutar = "\"" + ejecutar + "\"";
+#endif
+    std::string compilar = "g++ \"" + salidaNombre + "\" -o \"" + ejecutable + "\"";
+
+    std::cout << "Compilando..." << std::endl;
+    if (std::system(compilar.c_str()) != 0) {
+        std::cerr << "g++ encontro errores (los numeros de linea son los de tu archivo)" << std::endl;
+        return 1;
+    }
+
+    // Ejecutar el programa
+    std::cout << "Ejecutando..." << std::endl;
+    std::cout << "--------------------------------" << std::endl;
+    std::system(ejecutar.c_str());
     return 0;
 }
