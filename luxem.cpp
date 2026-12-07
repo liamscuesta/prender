@@ -1,10 +1,10 @@
 // =====================================================================
-//  compleet.cpp  -  Traductor del idioma COMPLEET a C++
+//  luxem.cpp  -  Traductor del idioma LUXEM a C++
 //
 //  Uso:
-//      compleet programa.cpt
+//      luxem programa.lux
 //
-//  Lee el archivo escrito en Compleet, crea "programa_traducido.cpp",
+//  Lee el archivo escrito en Luxem, crea "programa_traducido.cpp",
 //  lo compila con g++ y lo ejecuta.
 // =====================================================================
 
@@ -32,7 +32,7 @@ struct Token {
 // 2) DICCIONARIOS del idioma
 // ---------------------------------------------------------------------
 
-// Palabra de Compleet  ->  palabra de C++
+// Palabra de Luxem  ->  palabra de C++
 std::map<std::string, std::string> traducciones = {
     {"iniciar",  "int main()"},
     {"numen",    "int"},
@@ -350,7 +350,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 // ---- else if: se escribe "sino cumplir" ----
                 bool despuesDeSino = (k > 0 && tokens[k - 1].valor == "sino");
                 if (t.valor == "si" && despuesDeSino)
-                    error(numLinea, "error de sintaxis: en Compleet se escribe sino cumplir (no sino si)");
+                    error(numLinea, "error de sintaxis: en Luxem se escribe sino cumplir (no sino si)");
                 if (t.valor == "cumplir") {
                     if (!despuesDeSino)
                         error(numLinea, "'cumplir' solo va despues de sino:  sino cumplir (...) :");
@@ -362,11 +362,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             else if (t.tipo == "simbolo") {
                 if (t.valor == "=>") traducido = ">=";
                 else if (t.valor == "=<") traducido = "<=";
-                // Simbolos de C++ que en Compleet se escriben diferente
-                else if (t.valor == ">=") error(numLinea, "error de sintaxis: en Compleet se escribe => (no >=)");
-                else if (t.valor == "<=") error(numLinea, "error de sintaxis: en Compleet se escribe =< (no <=)");
+                // Simbolos de C++ que en Luxem se escriben diferente
+                else if (t.valor == ">=") error(numLinea, "error de sintaxis: en Luxem se escribe => (no >=)");
+                else if (t.valor == "<=") error(numLinea, "error de sintaxis: en Luxem se escribe =< (no <=)");
                 else if (t.valor == "<<" || t.valor == ">>")
-                    error(numLinea, "error de sintaxis: en Compleet se escribe // (no " + t.valor + ")");
+                    error(numLinea, "error de sintaxis: en Luxem se escribe // (no " + t.valor + ")");
                 else if (t.valor == "(") profundidad++;
                 else if (t.valor == ")") profundidad--;
                 else if (t.valor == "?") preguntas.push_back(profundidad);
@@ -412,7 +412,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
 // ---------------------------------------------------------------------
 int main(int argc, char* argv[]) {
     if (argc != 2) {
-        std::cout << "Uso: compleet programa.cpt" << std::endl;
+        std::cout << "Uso: luxem programa.lux" << std::endl;
         return 1;
     }
 
