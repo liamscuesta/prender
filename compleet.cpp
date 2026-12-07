@@ -35,69 +35,96 @@ struct Token {
 // Palabra de Compleet  ->  palabra de C++
 std::map<std::string, std::string> traducciones = {
     {"iniciar",  "int main()"},
-    {"nume",     "int"},
-    {"decim",    "float"},
-    {"decimg",   "double"},
-    {"sin",      "bool"},
-    {"escrit",   "std::string"},
-    {"ver",      "true"},
-    {"fal",      "false"},
+    {"numen",    "int"},
+    {"fracc",    "float"},
+    {"fracg",    "double"},
+    {"logic",    "bool"},
+    {"anotar",   "std::string"},
+    {"real",     "true"},
+    {"cero",     "false"},
     {"si",       "if"},
     {"sino",     "else"},
     {"por",      "for"},
     {"mientras", "while"},
-    {"devol",    "return"},
-    {"retend",   "void"},
+    {"rest",     "return"},
+    {"nulo",     "void"},
     {"imp",      "std::cout"},
-    {"gard",     "std::cin"},
+    {"ect",      "std::cin"},
     {"inl",      "std::endl"},
-    {"sinalfa",  "std::boolalpha"},
-    {"nsinalfa", "std::noboolalpha"},
-    {"clue",     "srand"},
+    {"logicalfa",   "std::boolalpha"},
+    {"nologicalfa", "std::noboolalpha"},
+    {"base",     "srand"},
     {"tiempo",   "time"},
     {"azar",     "rand() %"},
-    {"elev",     "std::pow"},
+    {"elevar",   "std::pow"},
     {"raiz",     "std::sqrt"},
-    {"raizc",    "std::cbrt"},
-    {"hipot",    "std::hypot"},
-    {"valab",    "std::abs"},
+    {"rzcb",     "std::cbrt"},
+    {"htns",     "std::hypot"},
+    {"vlas",     "std::abs"},
     {"residuo",  "std::fmod"},
     {"techo",    "std::ceil"},
     {"piso",     "std::floor"},
-    {"redond",   "std::round"},
+    {"rdcn",     "std::round"},
     {"entero",   "std::trunc"},
+    {"pi",       "std::numbers::pi"},
 };
 
 // "agregar X"  ->  #include de C++
 std::map<std::string, std::string> bibliotecas = {
-    {"text",   "<iostream>"},
-    {"escrit", "<string>"},
-    {"azar",   "<cstdlib>"},
-    {"tiempo", "<ctime>"},
-    {"mates",  "<cmath>"},
+    {"texto",   "<iostream>"},
+    {"anotar",  "<string>"},
+    {"azar",    "<cstdlib>"},
+    {"tiempo",  "<ctime>"},
+    {"calculo", "<cmath>"},
+    {"numeros", "<numbers>"},
 };
 
 // Palabra  ->  biblioteca que necesita estar agregada para usarla
 std::map<std::string, std::string> necesita = {
-    {"imp",      "text"},
-    {"gard",     "text"},
-    {"inl",      "text"},
-    {"sinalfa",  "text"},
-    {"nsinalfa", "text"},
-    {"escrit",   "escrit"},
-    {"clue",     "azar"},
-    {"azar",     "azar"},
-    {"tiempo",   "tiempo"},
-    {"elev",     "mates"},
-    {"raiz",     "mates"},
-    {"raizc",    "mates"},
-    {"hipot",    "mates"},
-    {"valab",    "mates"},
-    {"residuo",  "mates"},
-    {"techo",    "mates"},
-    {"piso",     "mates"},
-    {"redond",   "mates"},
-    {"entero",   "mates"},
+    {"imp",         "texto"},
+    {"ect",         "texto"},
+    {"inl",         "texto"},
+    {"logicalfa",   "texto"},
+    {"nologicalfa", "texto"},
+    {"anotar",      "anotar"},
+    {"base",        "azar"},
+    {"azar",        "azar"},
+    {"tiempo",      "tiempo"},
+    {"elevar",      "calculo"},
+    {"raiz",        "calculo"},
+    {"rzcb",        "calculo"},
+    {"htns",        "calculo"},
+    {"vlas",        "calculo"},
+    {"residuo",     "calculo"},
+    {"techo",       "calculo"},
+    {"piso",        "calculo"},
+    {"rdcn",        "calculo"},
+    {"entero",      "calculo"},
+    {"pi",          "numeros"},
+};
+
+// Palabras viejas que ya no existen  ->  palabra nueva
+std::map<std::string, std::string> palabrasViejas = {
+    {"text",     "texto"},
+    {"escrit",   "anotar"},
+    {"mates",    "calculo"},
+    {"nume",     "numen"},
+    {"decim",    "fracc"},
+    {"decimg",   "fracg"},
+    {"sin",      "logic"},
+    {"ver",      "real"},
+    {"fal",      "cero"},
+    {"devol",    "rest"},
+    {"retend",   "nulo"},
+    {"gard",     "ect"},
+    {"sinalfa",  "logicalfa"},
+    {"nsinalfa", "nologicalfa"},
+    {"clue",     "base"},
+    {"elev",     "elevar"},
+    {"raizc",    "rzcb"},
+    {"hipot",    "htns"},
+    {"valab",    "vlas"},
+    {"redond",   "rdcn"},
 };
 
 // Simbolos de 2 caracteres (hay que mirarlos antes que los de 1)
@@ -216,7 +243,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     std::vector<int> lineaBloques;
 
     // Para saber que significa cada '//'
-    std::string modoFlujo = "";       // "<<" despues de imp, ">>" despues de gard
+    std::string modoFlujo = "";       // "<<" despues de imp, ">>" despues de ect
     int profundidad = 0;              // cuantos parentesis ( hay abiertos
     std::vector<int> preguntas;       // profundidad de cada '?' que espera su '//'
 
@@ -271,8 +298,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
         // ---- agregar X  ->  #include <...> ----
         if (codigo[0].valor == "agregar") {
             if (codigo.size() != 2 || codigo[1].tipo != "palabra")
-                error(numLinea, "se escribe asi: agregar text   (sin ';')");
+                error(numLinea, "se escribe asi: agregar texto   (sin ';')");
             std::string nombre = codigo[1].valor;
+            if (palabrasViejas.count(nombre))
+                error(numLinea, "error de sintaxis: '" + nombre + "' ya no existe, corrigelo por la palabra nueva: "
+                                + palabrasViejas[nombre]);
             if (!bibliotecas.count(nombre))
                 error(numLinea, "no existe la biblioteca '" + nombre + "'");
             activadas.insert(nombre);
@@ -300,6 +330,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 traducido = "//" + t.valor;
             }
             else if (t.tipo == "palabra") {
+                // ---- Palabras viejas que ya no existen ----
+                if (palabrasViejas.count(t.valor))
+                    error(numLinea, "error de sintaxis: '" + t.valor + "' ya no existe, corrigelo por la palabra nueva: "
+                                    + palabrasViejas[t.valor]);
+
                 // ¿Esta activada su biblioteca?
                 if (necesita.count(t.valor) && !activadas.count(necesita[t.valor]))
                     error(numLinea, "para usar '" + t.valor + "' primero escribe: agregar "
@@ -310,7 +345,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     error(numLinea, "'prin' ya no existe, ahora se escribe: iniciar");
 
                 if (t.valor == "imp")  modoFlujo = "<<";
-                if (t.valor == "gard") modoFlujo = ">>";
+                if (t.valor == "ect")  modoFlujo = ">>";
 
                 // ---- else if: se escribe "sino cumplir" ----
                 bool despuesDeSino = (k > 0 && tokens[k - 1].valor == "sino");
@@ -341,9 +376,9 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                         traducido = ":";                 //  cond ? a // b
                         preguntas.pop_back();
                     } else if (modoFlujo != "") {
-                        traducido = modoFlujo;           //  imp // ...   o   gard // ...
+                        traducido = modoFlujo;           //  imp // ...   o   ect // ...
                     } else {
-                        error(numLinea, "'//' solo se puede usar con imp, gard o en  cond ? a // b");
+                        error(numLinea, "'//' solo se puede usar con imp, ect o en  cond ? a // b");
                     }
                 }
                 else if (t.valor == ":") {
@@ -431,7 +466,7 @@ int main(int argc, char* argv[]) {
     std::string ejecutar = (base.find('/') == std::string::npos) ? "./" + base : base;
     ejecutar = "\"" + ejecutar + "\"";
 #endif
-    std::string compilar = "g++ \"" + salidaNombre + "\" -o \"" + ejecutable + "\"";
+    std::string compilar = "g++ -std=c++20 \"" + salidaNombre + "\" -o \"" + ejecutable + "\"";
 
     std::cout << "Compilando..." << std::endl;
     if (std::system(compilar.c_str()) != 0) {
