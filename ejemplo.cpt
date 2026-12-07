@@ -1,32 +1,32 @@
-agregar text
+agregar texto
 agregar azar
 agregar tiempo
 
 \\ Programa del bus
 iniciar :
-    sin puertasAbiertas = ver;
-    sin pasajePagado = fal;
-    sin llavePuesta = ver;
-    nume pasajeros = 0;
-    clue (tiempo(0));
+    logic puertasAbiertas = real;
+    logic pasajePagado = cero;
+    logic llavePuesta = real;
+    numen pasajeros = 0;
+    base (tiempo(0));
 
-    imp // sinalfa;
+    imp // logicalfa;
     imp // "puertas abiertas: " // puertasAbiertas // inl;
     imp // "pasaje pagado: " // pasajePagado // inl;
-    imp // nsinalfa;
+    imp // nologicalfa;
     imp // "carro encendido: " // llavePuesta // inl;
 
-    si (puertasAbiertas == ver) :
-        nume subirPasj = azar 120 + 1;
+    si (puertasAbiertas == real) :
+        numen subirPasj = azar 120 + 1;
         pasajeros += subirPasj;
         imp // "pasajeros subiendose... : " // pasajeros // inl;
 
         imp // "cerrando puertas..." // inl;
-        puertasAbiertas = fal;
+        puertasAbiertas = cero;
         imp // "puertas cerradas" // inl;
     :
 
     imp // (pasajeros => 100 ? "bus lleno" // "bus alimentándose" ) // inl;
 
-    devol 0;
+    rest 0;
 :
