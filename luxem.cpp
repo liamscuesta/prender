@@ -19,8 +19,8 @@
 
 // ---------------------------------------------------------------------
 // 1) TOKEN: una "pieza" de una linea de codigo.
-//    Ejemplo:  imp // "hola" ;   tiene 4 tokens:
-//    [imp] [//] ["hola"] [;]
+//    Ejemplo:  mostrar "hola" ;   tiene 3 tokens:
+//    [mostrar] ["hola"] [;]
 // ---------------------------------------------------------------------
 struct Token {
     std::string tipo;          // "palabra", "numero", "texto", "simbolo" o "comentario"
@@ -48,9 +48,9 @@ std::map<std::string, std::string> traducciones = {
     {"mientras", "while"},
     {"rest",     "return"},
     {"nulo",     "void"},
-    {"imp",      "std::cout"},
+    {"mostrar",  "std::cout"},
     {"ect",      "std::cin"},
-    {"inl",      "std::endl"},
+    {"ren",      "std::endl"},
     {"logicalfa",   "std::boolalpha"},
     {"nologicalfa", "std::noboolalpha"},
     {"base",     "srand"},
@@ -69,6 +69,9 @@ std::map<std::string, std::string> traducciones = {
     {"pi",       "std::numbers::pi"},
 };
 
+// true si el traductor armo el main solito (el archivo no tiene "iniciar")
+bool mainAutomatico = false;
+
 // "agregar X"  ->  #include de C++
 std::map<std::string, std::string> bibliotecas = {
     {"texto",   "<iostream>"},
@@ -81,9 +84,9 @@ std::map<std::string, std::string> bibliotecas = {
 
 // Palabra  ->  biblioteca que necesita estar agregada para usarla
 std::map<std::string, std::string> necesita = {
-    {"imp",         "texto"},
+    {"mostrar",     "texto"},
     {"ect",         "texto"},
-    {"inl",         "texto"},
+    {"ren",         "texto"},
     {"logicalfa",   "texto"},
     {"nologicalfa", "texto"},
     {"anotar",      "anotar"},
@@ -125,6 +128,8 @@ std::map<std::string, std::string> palabrasViejas = {
     {"hipot",    "htns"},
     {"valab",    "vlas"},
     {"redond",   "rdcn"},
+    {"imp",      "mostrar"},
+    {"inl",      "ren"},
 };
 
 // Simbolos de 2 caracteres (hay que mirarlos antes que los de 1)
@@ -197,7 +202,7 @@ std::vector<Token> separarEnTokens(const std::string& linea, int numLinea) {
             t.valor = linea.substr(inicio, i - inicio);
         }
         else if (esLetra(c)) {
-            // ---- PALABRA: imp, pasajeros, si... ----
+            // ---- PALABRA: mostrar, pasajeros, si... ----
             size_t inicio = i;
             while (i < linea.size() && (esLetra(linea[i]) || esDigito(linea[i]))) i++;
             t.tipo = "palabra";
@@ -243,9 +248,20 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     std::vector<int> lineaBloques;
 
     // Para saber que significa cada '//'
-    std::string modoFlujo = "";       // "<<" despues de imp, ">>" despues de ect
+    std::string modoFlujo = "";       // "<<" despues de mostrar, ">>" despues de ect
     int profundidad = 0;              // cuantos parentesis ( hay abiertos
     std::vector<int> preguntas;       // profundidad de cada '?' que espera su '//'
+
+    // Para el "main" automatico (cuando el archivo NO tiene "iniciar"):
+    // cada linea traducida se guarda con su seccion:
+    //   "cabecera" -> los agregar (y lo que haya antes del primer codigo)
+    //   "funcion"  -> las funciones que crea el usuario (van afuera del main)
+    //   "main"     -> todo lo demas (va adentro del main)
+    std::vector<std::string> seccion;
+    bool hayIniciar = false;          // el archivo tiene "iniciar"
+    bool dentroFuncion = false;       // estamos dentro de una funcion del usuario
+    bool yaHayCodigo = false;         // ya paso la primera linea de codigo
+    std::set<std::string> tiposFuncion = {"nulo", "numen", "fracc", "fracg", "logic", "anotar"};
 
     for (size_t n = 0; n < lineas.size(); n++) {
         int numLinea = (int)n + 1;
@@ -257,12 +273,16 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
         for (const Token& t : tokens)
             if (t.tipo != "comentario") codigo.push_back(t);
 
+        // Cada linea es una instruccion: lo de "mostrar //" no pasa a la siguiente
+        modoFlujo = "";
+
         // ---- Linea vacia o solo comentario: se copia ----
         if (codigo.empty()) {
             std::string res = "";
             for (const Token& t : tokens)
                 res += t.espacioAntes + "//" + t.valor;
             salida.push_back(res);
+            seccion.push_back(dentroFuncion ? "funcion" : (yaHayCodigo ? "main" : "cabecera"));
             continue;
         }
 
@@ -283,6 +303,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             for (const Token& t : tokens)
                 if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
             salida.push_back(res);
+            seccion.push_back(dentroFuncion ? "funcion" : "main");
+            if (sangriaBloques.empty()) dentroFuncion = false;   // se cerro la funcion
             continue;
         }
 
@@ -334,14 +356,26 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             for (const Token& t : tokens)
                 if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
             salida.push_back(res);
+            seccion.push_back("cabecera");
             continue;
         }
 
-        // ---- Revisar el ';' del final ----
-        // Toda linea normal termina en ';', salvo las que abren un bloque con ':'
+        // ---- El ';' del final es opcional ----
+        // Si la linea no termina en ';' ni en ':', el traductor le pone el ';'
         std::string ultimo = codigo.back().valor;
-        if (ultimo != ";" && ultimo != ":")
-            error(numLinea, "falta el ';' al final de la linea");
+        bool ponerPuntoYComa = (ultimo != ";" && ultimo != ":");
+        size_t ultimoCodigo = 0;          // posicion del ultimo token que no es comentario
+        for (size_t k = 0; k < tokens.size(); k++)
+            if (tokens[k].tipo != "comentario") ultimoCodigo = k;
+
+        // ---- ¿Esta linea crea una funcion?  (para el main automatico) ----
+        //      nulo saludar() :      numen sumar(numen a, numen b) :
+        bool empiezaFuncion = cierreAntes == "" && sangriaBloques.empty() && sangria == 0
+                              && codigo.size() >= 4
+                              && tiposFuncion.count(codigo[0].valor)
+                              && codigo[1].tipo == "palabra"
+                              && codigo[2].valor == "("
+                              && ultimo == ":";
 
         // ---- Linea normal: traducir token por token ----
         std::string res = cierreAntes;
@@ -367,7 +401,18 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 if (t.valor == "prin")
                     error(numLinea, "'prin' ya no existe, ahora se escribe: iniciar");
 
-                if (t.valor == "imp")  modoFlujo = "<<";
+                if (t.valor == "iniciar") hayIniciar = true;
+
+                if (t.valor == "mostrar") {
+                    modoFlujo = "<<";
+                    // mostrar "hola"  ->  std::cout << "hola"
+                    if (k == ultimoCodigo)
+                        error(numLinea, "despues de mostrar escribe lo que quieres mostrar:  mostrar \"hola\"");
+                    size_t sig = k + 1;
+                    while (tokens[sig].tipo == "comentario") sig++;
+                    if (tokens[sig].valor == "//")
+                        error(numLinea, "despues de mostrar no va //, se escribe asi:  mostrar \"hola\" // ren");
+                }
                 if (t.valor == "ect")  modoFlujo = ">>";
 
                 // ---- else if: se escribe "sino cumplir" ----
@@ -381,6 +426,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 }
 
                 if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
+                if (t.valor == "mostrar") traducido += " <<";
             }
             else if (t.tipo == "simbolo") {
                 if (t.valor == "=>") traducido = ">=";
@@ -399,9 +445,9 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                         traducido = ":";                 //  cond ? a // b
                         preguntas.pop_back();
                     } else if (modoFlujo != "") {
-                        traducido = modoFlujo;           //  imp // ...   o   ect // ...
+                        traducido = modoFlujo;           //  mostrar ... // ...   o   ect // ...
                     } else {
-                        error(numLinea, "'//' solo se puede usar con imp, ect o en  cond ? a // b");
+                        error(numLinea, "'//' solo se puede usar con mostrar, ect o en  cond ? a // b");
                     }
                 }
                 else if (t.valor == ":") {
@@ -419,15 +465,45 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 }
             }
             res += t.espacioAntes + traducido;
+            if (k == ultimoCodigo && ponerPuntoYComa) res += ";";
         }
         salida.push_back(res);
+        if (empiezaFuncion) dentroFuncion = true;
+        seccion.push_back(dentroFuncion ? "funcion" : "main");
+        if (dentroFuncion && sangriaBloques.empty()) dentroFuncion = false;   // ': sino' que cerro la funcion
+        yaHayCodigo = true;
     }
 
     // ---- Al terminar, no puede quedar ningun bloque abierto ----
     if (!sangriaBloques.empty())
         error(lineaBloques.back(), "a este bloque le falta su ':' de cierre");
 
-    return salida;
+    // ---- Si el archivo tiene "iniciar", se queda tal cual ----
+    if (hayIniciar) return salida;
+    mainAutomatico = true;
+
+    // ---- Si NO tiene "iniciar": el traductor arma el main solito ----
+    //   1) los agregar   2) las funciones   3) int main() { todo lo demas }
+    // "#line N" le dice a g++ el numero de linea de tu archivo .lux,
+    // asi los errores de g++ siguen mostrando tus numeros de linea.
+    std::vector<std::string> final;
+    int anterior = 0;                 // ultima linea de tu archivo que se puso
+    auto poner = [&](const std::string& queSeccion, const std::string& sangriaExtra) {
+        for (size_t i = 0; i < salida.size(); i++) {
+            if (seccion[i] != queSeccion) continue;
+            int num = (int)i + 1;
+            if (num != anterior + 1) final.push_back("#line " + std::to_string(num));
+            final.push_back(sangriaExtra + salida[i]);
+            anterior = num;
+        }
+    };
+    poner("cabecera", "");
+    poner("funcion", "");
+    final.push_back("int main() {");
+    anterior = -1;                    // la linea de arriba no es tuya: hace falta "#line"
+    poner("main", "    ");
+    final.push_back("}");
+    return final;
 }
 
 // ---------------------------------------------------------------------
@@ -490,6 +566,10 @@ int main(int argc, char* argv[]) {
     ejecutar = "\"" + ejecutar + "\"";
 #endif
     std::string compilar = "g++ -std=c++20 \"" + salidaNombre + "\" -o \"" + ejecutable + "\"";
+    // Con el main automatico las lineas cambian de lugar en el .cpp:
+    // g++ dice bien tu numero de linea, pero el pedazo de codigo que muestra
+    // seria otro. Por eso se le pide que no lo muestre.
+    if (mainAutomatico) compilar += " -fno-diagnostics-show-caret";
 
     std::cout << "Compilando..." << std::endl;
     if (std::system(compilar.c_str()) != 0) {
