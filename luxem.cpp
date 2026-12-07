@@ -286,10 +286,33 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             continue;
         }
 
+        // ---- Linea que empieza con ':' y sigue con 'sino'  ->  } else ... ----
+        //      : sino :                ->  } else {
+        //      : sino cumplir (...) :  ->  } else if (...) {
+        std::string cierreAntes = "";
+        if (codigo[0].valor == ":") {
+            if (codigo[1].valor != "sino")
+                error(numLinea, "el ':' de cierre debe ir solo en su linea "
+                                "(solo se puede juntar con sino:  ': sino :'  o  ': sino cumplir (...) :')");
+            if (sangriaBloques.empty())
+                error(numLinea, "hay un ':' de cierre pero no hay ningun bloque abierto");
+            if (sangria != sangriaBloques.back())
+                error(numLinea, "el ':' de cierre debe tener la misma sangria que la linea "
+                                + std::to_string(lineaBloques.back()) + " donde se abrio el bloque");
+            sangriaBloques.pop_back();
+            lineaBloques.pop_back();
+            modoFlujo = "";
+
+            cierreAntes = tokens[0].espacioAntes + "}";
+            tokens.erase(tokens.begin());
+            codigo.erase(codigo.begin());
+        }
+
         // ---- Revisar sangria dentro de un bloque ----
         if (!sangriaBloques.empty() && sangria <= sangriaBloques.back())
             error(numLinea, "falta sangria: esta linea esta dentro del bloque abierto en la linea "
-                            + std::to_string(lineaBloques.back()));
+                            + std::to_string(lineaBloques.back())
+                            + " (o a ese bloque le falta su ':' de cierre)");
 
         // ---- "activar" ya no existe: ahora es "agregar" ----
         if (codigo[0].valor == "activar")
@@ -321,7 +344,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             error(numLinea, "falta el ';' al final de la linea");
 
         // ---- Linea normal: traducir token por token ----
-        std::string res = "";
+        std::string res = cierreAntes;
         for (size_t k = 0; k < tokens.size(); k++) {
             const Token& t = tokens[k];
             std::string traducido = t.valor;
