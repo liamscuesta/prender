@@ -87,6 +87,7 @@ std::map<std::string, std::string> necesita = {
     {"mostrar",     "texto"},
     {"ect",         "texto"},
     {"ren",         "texto"},
+    {"preguntar",   "texto"},
     {"logicalfa",   "texto"},
     {"nologicalfa", "texto"},
     {"anotar",      "anotar"},
@@ -130,6 +131,7 @@ std::map<std::string, std::string> palabrasViejas = {
     {"redond",   "rdcn"},
     {"imp",      "mostrar"},
     {"inl",      "ren"},
+    {"por",      "repetir"},
 };
 
 // Simbolos de 2 caracteres (hay que mirarlos antes que los de 1)
@@ -263,6 +265,10 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     bool yaHayCodigo = false;         // ya paso la primera linea de codigo
     std::set<std::string> tiposFuncion = {"nulo", "numen", "fracc", "fracg", "logic", "anotar"};
 
+    // Variables que se han creado:  nombre -> tipo  (numen, anotar...)
+    // Sirve para revisar  "repetir vueltas veces"  y  "preguntar ... guardar (nombre)"
+    std::map<std::string, std::string> variables;
+
     for (size_t n = 0; n < lineas.size(); n++) {
         int numLinea = (int)n + 1;
         const std::string& linea = lineas[n];
@@ -348,6 +354,17 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             if (palabrasViejas.count(nombre))
                 error(numLinea, "error de sintaxis: '" + nombre + "' ya no existe, corrigelo por la palabra nueva: "
                                 + palabrasViejas[nombre]);
+            // ---- agregar avanzado: desbloquea lo tecnico (no es un #include) ----
+            //      repetir (numen i = 0; i < 3; i++) :     si (vida == 3) :     ect // x
+            if (nombre == "avanzado") {
+                activadas.insert(nombre);
+                std::string res = codigo[0].espacioAntes + "// agregar avanzado";
+                for (const Token& t : tokens)
+                    if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+                salida.push_back(res);
+                seccion.push_back("cabecera");
+                continue;
+            }
             if (!bibliotecas.count(nombre))
                 error(numLinea, "no existe la biblioteca '" + nombre + "'");
             activadas.insert(nombre);
@@ -377,6 +394,40 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                               && codigo[2].valor == "("
                               && ultimo == ":";
 
+        // ---- preguntar "texto" guardar (variable) ----
+        //      ->  std::cout << "texto"; std::cin >> variable;
+        if (codigo[0].valor == "preguntar") {
+            bool bienEscrito = (codigo.size() == 6 || (codigo.size() == 7 && codigo[6].valor == ";"))
+                               && codigo[1].tipo == "texto"
+                               && codigo[2].valor == "guardar"
+                               && codigo[3].valor == "("
+                               && codigo[4].tipo == "palabra"
+                               && codigo[5].valor == ")";
+            if (!bienEscrito)
+                error(numLinea, "se escribe asi:  preguntar \"Cual es tu nombre? \" guardar (nombre)");
+            if (!activadas.count("texto"))
+                error(numLinea, "para usar 'preguntar' primero escribe: agregar texto");
+            std::string nombre = codigo[4].valor;
+            if (!variables.count(nombre))
+                error(numLinea, "la variable '" + nombre + "' no existe, primero creala, por ejemplo:  anotar "
+                                + nombre);
+
+            std::string res = cierreAntes + codigo[0].espacioAntes + "std::cout << " + codigo[1].valor
+                              + "; std::cin >> " + nombre + ";";
+            for (const Token& t : tokens)
+                if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+            salida.push_back(res);
+            seccion.push_back(dentroFuncion ? "funcion" : "main");
+            yaHayCodigo = true;
+            continue;
+        }
+
+        // Condiciones sin parentesis:  si vida > 10 :  ->  if (vida > 10) {
+        // el traductor pone "(" en abrirParen y ")" antes del ':' en cerrarParen
+        size_t abrirParen = std::string::npos;
+        size_t cerrarParen = std::string::npos;
+        int profundidadLinea = profundidad;   // para las comas de  numen a = 1, b = 2
+
         // ---- Linea normal: traducir token por token ----
         std::string res = cierreAntes;
         for (size_t k = 0; k < tokens.size(); k++) {
@@ -403,6 +454,53 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
 
                 if (t.valor == "iniciar") hayIniciar = true;
 
+                // ---- Guardar las variables que se crean:  numen vueltas = 3 ----
+                if (tiposFuncion.count(t.valor) && t.valor != "nulo"
+                    && k < ultimoCodigo && tokens[k + 1].tipo == "palabra")
+                    variables[tokens[k + 1].valor] = t.valor;
+
+                // ---- ect solo en avanzado (lo normal es preguntar) ----
+                if (t.valor == "ect" && !activadas.count("avanzado"))
+                    error(numLinea, "para usar 'ect' primero escribe: agregar avanzado"
+                                    "  (o usa:  preguntar \"...\" guardar (variable))");
+
+                if (t.valor == "preguntar")
+                    error(numLinea, "preguntar va al principio de la linea:  preguntar \"...\" guardar (variable)");
+
+                // ---- repetir ----
+                if (t.valor == "repetir") {
+                    if (k < ultimoCodigo && tokens[k + 1].valor == "(") {
+                        // repetir (numen i = 0; i < 3; i++) :   ->  for (...) {
+                        if (!activadas.count("avanzado"))
+                            error(numLinea, "para usar repetir (...) primero escribe: agregar avanzado"
+                                            "  (o usa:  repetir 5 veces :)");
+                        traducido = "for";
+                    } else {
+                        // repetir 5 veces :   ->  for (int luxem_vuelta_N = 0; luxem_vuelta_N < 5; luxem_vuelta_N++) {
+                        if (k != 0 || codigo.size() != 4 || codigo[2].valor != "veces" || codigo[3].valor != ":")
+                            error(numLinea, "se escribe asi:  repetir 5 veces :");
+                        const Token& cuantas = tokens[k + 1];
+                        if (cuantas.tipo == "numero") {
+                            if (cuantas.valor.find('.') != std::string::npos)
+                                error(numLinea, "repetir necesita un numero entero (sin decimales)");
+                        } else if (cuantas.tipo == "palabra") {
+                            if (!variables.count(cuantas.valor))
+                                error(numLinea, "la variable '" + cuantas.valor + "' no existe, primero creala, por ejemplo:  numen "
+                                                + cuantas.valor + " = 5");
+                            if (variables[cuantas.valor] != "numen")
+                                error(numLinea, "repetir necesita un numero entero: '" + cuantas.valor
+                                                + "' es " + variables[cuantas.valor] + ", tiene que ser numen");
+                        } else {
+                            error(numLinea, "se escribe asi:  repetir 5 veces :");
+                        }
+                        std::string v = "luxem_vuelta_" + std::to_string(numLinea);
+                        res += t.espacioAntes + "for (int " + v + " = 0; " + v + " < " + cuantas.valor
+                               + "; " + v + "++)";
+                        k += 2;   // ya se usaron el numero y "veces"; sigue el ':'
+                        continue;
+                    }
+                }
+
                 if (t.valor == "mostrar") {
                     modoFlujo = "<<";
                     // mostrar "hola"  ->  std::cout << "hola"
@@ -425,6 +523,38 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     traducido = "if";
                 }
 
+                // ---- Condicion de si / sino cumplir / mientras ----
+                //   si vida > 10 :      ->  if (vida > 10) {
+                //   si (vida > 10) :    ->  solo con "agregar avanzado"
+                if ((t.valor == "si" && !despuesDeSino) || t.valor == "cumplir" || t.valor == "mientras") {
+                    std::string ejemplo = (t.valor == "cumplir" ? "sino cumplir" : t.valor) + " vida > 10 :";
+                    size_t ini = k + 1;
+                    if (k == ultimoCodigo || tokens[ini].valor == ":")
+                        error(numLinea, "falta la condicion, se escribe asi:  " + ejemplo);
+                    bool terminaEnBloque = (ultimo == ":");
+                    size_t fin = terminaEnBloque ? ultimoCodigo : ultimoCodigo + 1;   // donde termina la condicion
+                    bool entreParentesis = false;
+                    if (tokens[ini].valor == "(") {
+                        int d = 0;
+                        size_t cierre = ini;
+                        for (size_t j = ini; j < fin; j++) {
+                            if (tokens[j].valor == "(") d++;
+                            if (tokens[j].valor == ")") { d--; if (d == 0) { cierre = j; break; } }
+                        }
+                        if (!terminaEnBloque || cierre == fin - 1) entreParentesis = true;
+                    }
+                    if (entreParentesis) {
+                        if (!activadas.count("avanzado"))
+                            error(numLinea, "para escribir la condicion entre parentesis primero escribe: agregar avanzado"
+                                            "  (o escribela sin parentesis:  " + ejemplo + ")");
+                    } else {
+                        if (!terminaEnBloque)
+                            error(numLinea, "al final de la condicion va ':'  ->  " + ejemplo);
+                        abrirParen = ini;
+                        cerrarParen = ultimoCodigo;
+                    }
+                }
+
                 if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
                 if (t.valor == "mostrar") traducido += " <<";
             }
@@ -439,6 +569,12 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 else if (t.valor == "(") profundidad++;
                 else if (t.valor == ")") profundidad--;
                 else if (t.valor == "?") preguntas.push_back(profundidad);
+                else if (t.valor == ",") {
+                    // numen a = 1, b = 2   ->  b tambien es una variable
+                    if (tiposFuncion.count(codigo[0].valor) && profundidad == profundidadLinea
+                        && k < ultimoCodigo && tokens[k + 1].tipo == "palabra")
+                        variables[tokens[k + 1].valor] = codigo[0].valor;
+                }
                 else if (t.valor == ";") modoFlujo = "";
                 else if (t.valor == "//") {
                     if (!preguntas.empty() && preguntas.back() == profundidad) {
@@ -464,7 +600,9 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     modoFlujo = "";
                 }
             }
-            res += t.espacioAntes + traducido;
+            if (k == cerrarParen) res += ")";
+            if (k == abrirParen) res += t.espacioAntes + "(" + traducido;
+            else                 res += t.espacioAntes + traducido;
             if (k == ultimoCodigo && ponerPuntoYComa) res += ";";
         }
         salida.push_back(res);
