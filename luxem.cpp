@@ -44,7 +44,6 @@ std::map<std::string, std::string> traducciones = {
     {"cero",     "false"},
     {"si",       "if"},
     {"sino",     "else"},
-    {"por",      "for"},
     {"mientras", "while"},
     {"rest",     "return"},
     {"nulo",     "void"},
@@ -112,33 +111,6 @@ std::map<std::string, std::string> necesita = {
     {"rdcn",        "calculo"},
     {"entero",      "calculo"},
     {"pi",          "numeros"},
-};
-
-// Palabras viejas que ya no existen  ->  palabra nueva
-std::map<std::string, std::string> palabrasViejas = {
-    {"text",     "texto"},
-    {"escrit",   "anotar"},
-    {"mates",    "calculo"},
-    {"nume",     "numen"},
-    {"decim",    "fracc"},
-    {"decimg",   "fracg"},
-    {"sin",      "logic"},
-    {"ver",      "real"},
-    {"fal",      "cero"},
-    {"devol",    "rest"},
-    {"retend",   "nulo"},
-    {"gard",     "ect"},
-    {"sinalfa",  "logicalfa"},
-    {"nsinalfa", "nologicalfa"},
-    {"clue",     "base"},
-    {"elev",     "elevar"},
-    {"raizc",    "rzcb"},
-    {"hipot",    "htns"},
-    {"valab",    "vlas"},
-    {"redond",   "rdcn"},
-    {"imp",      "mostrar"},
-    {"inl",      "ren"},
-    {"por",      "repetir"},
 };
 
 // Simbolos de 2 caracteres (hay que mirarlos antes que los de 1)
@@ -406,20 +378,17 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                             + std::to_string(lineaBloques.back())
                             + " (o a ese bloque le falta su ':' de cierre)");
 
-        // ---- "activar" ya no existe: ahora es "agregar" ----
-        if (codigo[0].valor == "activar")
-            error(numLinea, "'activar' ya no existe, ahora se escribe: agregar");
+        // ---- El ';' del final no se escribe: el traductor lo pone solito ----
+        if (codigo.back().valor == ";")
+            error(numLinea, "no se escribe ';' al final de la linea, el traductor lo pone solito");
 
         // ---- agregar X  ->  #include <...> ----
         if (codigo[0].valor == "agregar") {
             if (codigo.size() != 2 || codigo[1].tipo != "palabra")
                 error(numLinea, "se escribe asi: agregar texto   (sin ';')");
             std::string nombre = codigo[1].valor;
-            if (palabrasViejas.count(nombre))
-                error(numLinea, "error de sintaxis: '" + nombre + "' ya no existe, corrigelo por la palabra nueva: "
-                                + palabrasViejas[nombre]);
             // ---- agregar avanzado: desbloquea lo tecnico (no es un #include) ----
-            //      repetir (numen i = 0; i < 3; i++) :     si (vida == 3) :     ect // x
+            //      repetir (numen i = 0; i < 3; i++) :     si (vida == 3) :     ect >> x
             if (nombre == "avanzado") {
                 activadas.insert(nombre);
                 std::string res = codigo[0].espacioAntes + "// agregar avanzado";
@@ -521,8 +490,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 castDivision = "(" + tipoReal[codigo[0].valor] + ")";
         }
 
-        // ---- El ';' del final es opcional ----
-        // Si la linea no termina en ';' ni en ':', el traductor le pone el ';'
+        // ---- El ';' del final lo pone el traductor ----
+        // Si la linea no termina en ':', el traductor le pone el ';'
         std::string ultimo = codigo.back().valor;
         bool ponerPuntoYComa = (ultimo != ";" && ultimo != ":");
         size_t ultimoCodigo = 0;          // posicion del ultimo token que no es comentario
@@ -582,8 +551,6 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             size_t k = primero + 1;
             while (k < finMostrar) {
                 const Token& t = tokens[k];
-                if (t.valor == "//")
-                    error(numLinea, "en mostrar ya no se usa //, se escribe asi:" + ejemploMostrar);
                 if (t.tipo == "texto" || (t.tipo == "palabra"
                     && (t.valor == "ren" || t.valor == "logicalfa" || t.valor == "nologicalfa"))) {
                     ponerFlechas.insert(k);
@@ -633,11 +600,6 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 traducido = "//" + t.valor;
             }
             else if (t.tipo == "palabra") {
-                // ---- Palabras viejas que ya no existen ----
-                if (palabrasViejas.count(t.valor))
-                    error(numLinea, "error de sintaxis: '" + t.valor + "' ya no existe, corrigelo por la palabra nueva: "
-                                    + palabrasViejas[t.valor]);
-
                 // ¿Esta activada su biblioteca?
                 if (necesita.count(t.valor) && automaticas.count(necesita[t.valor]))
                     usadas.insert(necesita[t.valor]);
@@ -645,11 +607,13 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     error(numLinea, "para usar '" + t.valor + "' primero escribe: agregar "
                                     + necesita[t.valor]);
 
-                // ---- "prin" ya no existe: ahora es "iniciar" ----
-                if (t.valor == "prin")
-                    error(numLinea, "'prin' ya no existe, ahora se escribe: iniciar");
-
-                if (t.valor == "iniciar") hayIniciar = true;
+                // ---- iniciar: solo con agregar avanzado ----
+                if (t.valor == "iniciar") {
+                    if (!activadas.count("avanzado"))
+                        error(numLinea, "no se escribe 'iniciar': el traductor arma el programa solito"
+                                        "  (con agregar avanzado si se puede usar)");
+                    hayIniciar = true;
+                }
 
                 // ---- Guardar las variables que se crean:  numen vueltas = 3 ----
                 if (tiposFuncion.count(t.valor) && t.valor != "nulo"
@@ -700,7 +664,6 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
 
                 if (t.valor == "mostrar" && k != 0)
                     error(numLinea, "mostrar va al principio de la linea:  mostrar \"hola\"");
-                if (t.valor == "ect")  modoFlujo = ">>";
 
                 // ---- else if: se escribe "sino cumplir" ----
                 bool despuesDeSino = (k > 0 && tokens[k - 1].valor == "sino");
@@ -758,13 +721,6 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             }
             else if (t.tipo == "simbolo") {
                 if (t.valor == "/" && castDivision != "") traducido = "/ " + castDivision;
-                else if (t.valor == "=>") traducido = ">=";
-                else if (t.valor == "=<") traducido = "<=";
-                // Simbolos de C++ que en Luxem se escriben diferente
-                else if (t.valor == ">=") error(numLinea, "error de sintaxis: en Luxem se escribe => (no >=)");
-                else if (t.valor == "<=") error(numLinea, "error de sintaxis: en Luxem se escribe =< (no <=)");
-                else if (t.valor == "<<" || t.valor == ">>")
-                    error(numLinea, "error de sintaxis: en Luxem se escribe // (no " + t.valor + ")");
                 else if (t.valor == "(") profundidad++;
                 else if (t.valor == ")") profundidad--;
                 else if (t.valor == "?") preguntas.push_back(profundidad);
@@ -779,10 +735,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     if (!preguntas.empty() && preguntas.back() == profundidad) {
                         traducido = ":";                 //  cond ? a // b
                         preguntas.pop_back();
-                    } else if (modoFlujo != "") {
-                        traducido = modoFlujo;           //  ect // ...
                     } else {
-                        error(numLinea, "'//' solo se puede usar con ect o en  cond ? a // b");
+                        error(numLinea, "'//' solo se puede usar en  cond ? a // b");
                     }
                 }
                 else if (t.valor == ":") {
