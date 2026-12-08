@@ -422,6 +422,46 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             continue;
         }
 
+        // ---- mostrar "Tienes " (vida) " vidas" ren ----
+        //      ->  std::cout << "Tienes " << (vida) << " vidas" << std::endl;
+        // Cada cosa que se muestra es: un "texto", algo entre ( ) o ren.
+        // Antes de cada una el traductor pone el <<
+        std::set<size_t> ponerFlechas;
+        if (codigo[0].valor == "mostrar") {
+            std::string ejemploMostrar = "  mostrar \"Tienes \" (vida) \" vidas\" ren";
+            size_t primero = 0;
+            while (tokens[primero].tipo == "comentario") primero++;
+            size_t finMostrar = (ultimo == ";") ? ultimoCodigo : ultimoCodigo + 1;
+            if (finMostrar == primero + 1)
+                error(numLinea, "despues de mostrar escribe lo que quieres mostrar:  mostrar \"hola\"");
+            size_t k = primero + 1;
+            while (k < finMostrar) {
+                const Token& t = tokens[k];
+                if (t.valor == "//")
+                    error(numLinea, "en mostrar ya no se usa //, se escribe asi:" + ejemploMostrar);
+                if (t.tipo == "texto" || (t.tipo == "palabra" && t.valor == "ren")) {
+                    ponerFlechas.insert(k);
+                    k++;
+                } else if (t.valor == "(") {
+                    ponerFlechas.insert(k);
+                    int d = 0;
+                    size_t j = k;
+                    for (; j < finMostrar; j++) {
+                        if (tokens[j].valor == "(") d++;
+                        if (tokens[j].valor == ")") { d--; if (d == 0) break; }
+                    }
+                    if (j >= finMostrar)
+                        error(numLinea, "falta cerrar el parentesis ) en mostrar");
+                    if (j == k + 1)
+                        error(numLinea, "los parentesis estan vacios, escribe algo adentro:  mostrar (vida)");
+                    k = j + 1;
+                } else {
+                    error(numLinea, "en mostrar las variables y las cuentas van entre parentesis, '" + t.valor
+                                    + "' esta afuera. Se escribe asi:" + ejemploMostrar);
+                }
+            }
+        }
+
         // Condiciones sin parentesis:  si vida > 10 :  ->  if (vida > 10) {
         // el traductor pone "(" en abrirParen y ")" antes del ':' en cerrarParen
         size_t abrirParen = std::string::npos;
@@ -501,16 +541,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     }
                 }
 
-                if (t.valor == "mostrar") {
-                    modoFlujo = "<<";
-                    // mostrar "hola"  ->  std::cout << "hola"
-                    if (k == ultimoCodigo)
-                        error(numLinea, "despues de mostrar escribe lo que quieres mostrar:  mostrar \"hola\"");
-                    size_t sig = k + 1;
-                    while (tokens[sig].tipo == "comentario") sig++;
-                    if (tokens[sig].valor == "//")
-                        error(numLinea, "despues de mostrar no va //, se escribe asi:  mostrar \"hola\" // ren");
-                }
+                if (t.valor == "mostrar" && k != 0)
+                    error(numLinea, "mostrar va al principio de la linea:  mostrar \"hola\"");
                 if (t.valor == "ect")  modoFlujo = ">>";
 
                 // ---- else if: se escribe "sino cumplir" ----
@@ -556,7 +588,6 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 }
 
                 if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
-                if (t.valor == "mostrar") traducido += " <<";
             }
             else if (t.tipo == "simbolo") {
                 if (t.valor == "=>") traducido = ">=";
@@ -581,9 +612,9 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                         traducido = ":";                 //  cond ? a // b
                         preguntas.pop_back();
                     } else if (modoFlujo != "") {
-                        traducido = modoFlujo;           //  mostrar ... // ...   o   ect // ...
+                        traducido = modoFlujo;           //  ect // ...
                     } else {
-                        error(numLinea, "'//' solo se puede usar con mostrar, ect o en  cond ? a // b");
+                        error(numLinea, "'//' solo se puede usar con ect o en  cond ? a // b");
                     }
                 }
                 else if (t.valor == ":") {
@@ -600,6 +631,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     modoFlujo = "";
                 }
             }
+            if (ponerFlechas.count(k)) res += " <<";
             if (k == cerrarParen) res += ")";
             if (k == abrirParen) res += t.espacioAntes + "(" + traducido;
             else                 res += t.espacioAntes + traducido;
