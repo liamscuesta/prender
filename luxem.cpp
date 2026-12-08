@@ -567,7 +567,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
 
         // ---- mostrar "Tienes " (vida) " vidas" ren ----
         //      ->  std::cout << "Tienes " << (vida) << " vidas" << std::endl;
-        // Cada cosa que se muestra es: un "texto", algo entre ( ) o ren.
+        // Cada cosa que se muestra es: un "texto", algo entre ( ), ren, logicalfa o nologicalfa.
         // Antes de cada una el traductor pone el <<
         std::set<size_t> ponerFlechas;
         std::set<size_t> masDecimales;      // ( ... ) con un double: empieza std::setprecision(15)
@@ -584,7 +584,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 const Token& t = tokens[k];
                 if (t.valor == "//")
                     error(numLinea, "en mostrar ya no se usa //, se escribe asi:" + ejemploMostrar);
-                if (t.tipo == "texto" || (t.tipo == "palabra" && t.valor == "ren")) {
+                if (t.tipo == "texto" || (t.tipo == "palabra"
+                    && (t.valor == "ren" || t.valor == "logicalfa" || t.valor == "nologicalfa"))) {
                     ponerFlechas.insert(k);
                     k++;
                 } else if (t.valor == "(") {
