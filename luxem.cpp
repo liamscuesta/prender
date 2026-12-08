@@ -277,6 +277,62 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     // Sirve para revisar  "repetir vueltas veces"  y  "preguntar ... guardar (nombre)"
     std::map<std::string, std::string> variables;
 
+    // ---- fracc automatico ----
+    // tipoReal: lo que el traductor eligio para cada variable:  nombre -> "float" o "double"
+    std::map<std::string, std::string> tipoReal;
+    std::set<std::string> variablesFracc;     // variables creadas con fracc (sin avanzado)
+    bool usandoFracg = false;                 // estamos entre  usar fracg  y  dejar fracg
+    bool necesitaIomanip = false;             // mostrar necesita std::setprecision
+
+    // Primero se mira todo el archivo: en que lineas esta activo "usar fracg"
+    // (sirve para  fracc x  que recibe su valor mas abajo)
+    std::vector<std::vector<Token>> codigoDe(lineas.size());
+    std::vector<bool> fracgActivo(lineas.size(), false);
+    {
+        bool activo = false;
+        for (size_t m = 0; m < lineas.size(); m++) {
+            for (const Token& t : separarEnTokens(lineas[m], (int)m + 1))
+                if (t.tipo != "comentario") codigoDe[m].push_back(t);
+            const std::vector<Token>& c = codigoDe[m];
+            if (c.size() >= 2 && c[0].valor == "usar"  && c[1].valor == "fracg") activo = true;
+            if (c.size() >= 2 && c[0].valor == "dejar" && c[1].valor == "fracg") activo = false;
+            fracgActivo[m] = activo;
+        }
+    }
+
+    // Que tipo necesita un valor:
+    //   un numero escrito: 0 a 6 decimales -> float,  7 o mas -> double
+    //   una cuenta: float  (double si esta activo "usar fracg")
+    auto tipoDeValor = [](const std::vector<Token>& v, bool conFracg) -> std::string {
+        size_t i = 0;
+        if (!v.empty() && (v[0].valor == "-" || v[0].valor == "+")) i = 1;
+        if (v.size() == i + 1 && v[i].tipo == "numero") {
+            size_t punto = v[i].valor.find('.');
+            size_t decimales = (punto == std::string::npos) ? 0 : v[i].valor.size() - punto - 1;
+            return decimales >= 7 ? "double" : "float";
+        }
+        return conFracg ? "double" : "float";
+    };
+
+    // fracc x  (sin valor): se mira la primera vez que x recibe algo mas abajo
+    auto tipoMasAbajo = [&](const std::string& nombre, size_t desde) -> std::string {
+        for (size_t m = desde + 1; m < codigoDe.size(); m++) {
+            const std::vector<Token>& c = codigoDe[m];
+            if (c.empty()) continue;
+            if (c[0].valor == "preguntar" && c.size() >= 5 && c[4].valor == nombre)
+                return "double";             // no se sabe que va a escribir la persona
+            if (c.size() >= 3 && c[0].valor == nombre && c[1].valor == "=") {
+                std::vector<Token> valor(c.begin() + 2, c.end());
+                if (!valor.empty() && valor.back().valor == ";") valor.pop_back();
+                return tipoDeValor(valor, fracgActivo[m]);
+            }
+            if (c.size() >= 2 && c[0].valor == nombre
+                && (c[1].valor == "+=" || c[1].valor == "-=" || c[1].valor == "*=" || c[1].valor == "/="))
+                return fracgActivo[m] ? "double" : "float";
+        }
+        return "float";                      // nunca recibe nada
+    };
+
     for (size_t n = 0; n < lineas.size(); n++) {
         int numLinea = (int)n + 1;
         const std::string& linea = lineas[n];
@@ -394,6 +450,77 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             continue;
         }
 
+        // ---- usar fracg / dejar fracg ----
+        //   entre los dos, las cuentas que se guardan en fracc son double
+        if ((codigo[0].valor == "usar" || codigo[0].valor == "dejar")
+            && codigo.size() >= 2 && codigo[1].tipo == "palabra") {
+            bool bienEscrito = codigo[1].valor == "fracg"
+                               && (codigo.size() == 2 || (codigo.size() == 3 && codigo[2].valor == ";"));
+            if (!bienEscrito)
+                error(numLinea, "se escribe asi:  " + codigo[0].valor + " fracg");
+            if (activadas.count("avanzado"))
+                error(numLinea, "con agregar avanzado no se usa '" + codigo[0].valor
+                                + " fracg': fracc es float y para double escribe fracg");
+            if (codigo[0].valor == "usar") {
+                if (usandoFracg) error(numLinea, "ya escribiste 'usar fracg' antes (falta 'dejar fracg')");
+                usandoFracg = true;
+            } else {
+                if (!usandoFracg) error(numLinea, "'dejar fracg' va despues de 'usar fracg'");
+                usandoFracg = false;
+            }
+            std::string res = cierreAntes + codigo[0].espacioAntes + "// " + codigo[0].valor + " fracg";
+            for (const Token& t : tokens)
+                if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+            salida.push_back(res);
+            seccion.push_back(dentroFuncion ? "funcion" : (yaHayCodigo ? "main" : "cabecera"));
+            continue;
+        }
+
+        // ---- fracc automatico (sin avanzado) ----
+        //   fracc x = 3.5        ->  float x = 3.5;
+        //   fracc x = 3.1415926  ->  double x = 3.1415926;
+        //   fracc y = 15 / 56    ->  float y = 15 / (float) 56;   (la division da 0.267857, no 0)
+        std::string tipoFraccLinea = "float";   // lo que vale "fracc" en esta linea
+        std::string castDivision = "";          // se pone despues de cada '/'
+        if (!activadas.count("avanzado")) {
+            bool esFuncion = codigo.size() >= 3 && codigo[2].valor == "(";
+            if (codigo[0].valor == "fracc" && codigo.size() >= 2 && codigo[1].tipo == "palabra" && !esFuncion) {
+                // Separar las variables:  fracc a = 1.5, b
+                std::vector<std::string> nombres;
+                size_t i = 1;
+                size_t fin = codigo.size();
+                if (codigo.back().valor == ";" || codigo.back().valor == ":") fin--;
+                while (i < fin) {
+                    std::string nombre = codigo[i].valor;
+                    nombres.push_back(nombre);
+                    std::vector<Token> valor;
+                    size_t j = i + 1;
+                    bool tieneValor = (j < fin && codigo[j].valor == "=");
+                    if (tieneValor) j++;
+                    int d = 0;
+                    for (; j < fin; j++) {
+                        if (codigo[j].valor == "(") d++;
+                        if (codigo[j].valor == ")") d--;
+                        if (codigo[j].valor == "," && d == 0) break;
+                        valor.push_back(codigo[j]);
+                    }
+                    std::string tipo = tieneValor ? tipoDeValor(valor, usandoFracg) : tipoMasAbajo(nombre, n);
+                    if (tipo == "double") tipoFraccLinea = "double";
+                    i = j + 1;
+                }
+                for (const std::string& nombre : nombres) {
+                    tipoReal[nombre] = tipoFraccLinea;
+                    variablesFracc.insert(nombre);
+                }
+                castDivision = "(" + tipoFraccLinea + ")";
+            }
+            // y = 15 / 56   donde y es fracc:  la division tambien se arregla
+            if (codigo.size() >= 2 && variablesFracc.count(codigo[0].valor)
+                && (codigo[1].valor == "=" || codigo[1].valor == "+=" || codigo[1].valor == "-="
+                    || codigo[1].valor == "*=" || codigo[1].valor == "/="))
+                castDivision = "(" + tipoReal[codigo[0].valor] + ")";
+        }
+
         // ---- El ';' del final es opcional ----
         // Si la linea no termina en ';' ni en ':', el traductor le pone el ';'
         std::string ultimo = codigo.back().valor;
@@ -443,6 +570,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
         // Cada cosa que se muestra es: un "texto", algo entre ( ) o ren.
         // Antes de cada una el traductor pone el <<
         std::set<size_t> ponerFlechas;
+        std::set<size_t> masDecimales;      // ( ... ) con un double: empieza std::setprecision(15)
+        std::set<size_t> finMasDecimales;   // y aqui vuelve a std::setprecision(6)
         if (codigo[0].valor == "mostrar") {
             std::string ejemploMostrar = "  mostrar \"Tienes \" (vida) \" vidas\" ren";
             size_t primero = 0;
@@ -470,6 +599,15 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                         error(numLinea, "falta cerrar el parentesis ) en mostrar");
                     if (j == k + 1)
                         error(numLinea, "los parentesis estan vacios, escribe algo adentro:  mostrar (vida)");
+                    // Si adentro hay una variable double: se ensenan todos los decimales
+                    for (size_t m = k + 1; m < j; m++)
+                        if (tokens[m].tipo == "palabra" && tipoReal.count(tokens[m].valor)
+                            && tipoReal[tokens[m].valor] == "double") {
+                            masDecimales.insert(k);
+                            finMasDecimales.insert(j);
+                            necesitaIomanip = true;
+                            break;
+                        }
                     k = j + 1;
                 } else {
                     error(numLinea, "en mostrar las variables y las cuentas van entre parentesis, '" + t.valor
@@ -606,9 +744,20 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 }
 
                 if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
+
+                // ---- fracc / fracg ----
+                if (t.valor == "fracg") {
+                    if (!activadas.count("avanzado"))
+                        error(numLinea, "para usar 'fracg' primero escribe: agregar avanzado"
+                                        "  (o usa fracc, que elige solito)");
+                    if (k < ultimoCodigo && tokens[k + 1].tipo == "palabra")
+                        tipoReal[tokens[k + 1].valor] = "double";
+                }
+                if (t.valor == "fracc" && k == 0) traducido = tipoFraccLinea;
             }
             else if (t.tipo == "simbolo") {
-                if (t.valor == "=>") traducido = ">=";
+                if (t.valor == "/" && castDivision != "") traducido = "/ " + castDivision;
+                else if (t.valor == "=>") traducido = ">=";
                 else if (t.valor == "=<") traducido = "<=";
                 // Simbolos de C++ que en Luxem se escriben diferente
                 else if (t.valor == ">=") error(numLinea, "error de sintaxis: en Luxem se escribe => (no >=)");
@@ -650,9 +799,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 }
             }
             if (ponerFlechas.count(k)) res += " <<";
+            if (masDecimales.count(k)) res += " std::setprecision(15) <<";
             if (k == cerrarParen) res += ")";
             if (k == abrirParen) res += t.espacioAntes + "(" + traducido;
             else                 res += t.espacioAntes + traducido;
+            if (finMasDecimales.count(k)) res += " << std::setprecision(6)";
             if (k == ultimoCodigo && ponerPuntoYComa) res += ";";
         }
         salida.push_back(res);
@@ -671,6 +822,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     std::vector<std::string> arriba;
     for (const std::string& b : automaticas)
         if (usadas.count(b)) arriba.push_back("#include " + bibliotecas[b]);
+    if (necesitaIomanip) arriba.push_back("#include <iomanip>");     // para std::setprecision
     if (!arriba.empty()) {
         bibliotecasAutomaticas = true;
         arriba.push_back("#line 1");
