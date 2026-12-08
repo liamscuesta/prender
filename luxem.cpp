@@ -72,6 +72,13 @@ std::map<std::string, std::string> traducciones = {
 // true si el traductor armo el main solito (el archivo no tiene "iniciar")
 bool mainAutomatico = false;
 
+// true si el traductor puso solito las bibliotecas texto o anotar
+bool bibliotecasAutomaticas = false;
+
+// Bibliotecas que el traductor pone solito cuando las necesitas
+// (si alguien escribe  agregar texto  se acepta, pero no hace nada)
+std::set<std::string> automaticas = {"texto", "anotar"};
+
 // "agregar X"  ->  #include de C++
 std::map<std::string, std::string> bibliotecas = {
     {"texto",   "<iostream>"},
@@ -244,6 +251,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     std::vector<std::string> salida;
 
     std::set<std::string> activadas;  // bibliotecas agregadas con "agregar"
+    std::set<std::string> usadas;     // bibliotecas automaticas que el programa necesita
 
     // Bloques abiertos con ':'  (sangria y linea donde se abrieron)
     std::vector<int> sangriaBloques;
@@ -367,6 +375,15 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
             }
             if (!bibliotecas.count(nombre))
                 error(numLinea, "no existe la biblioteca '" + nombre + "'");
+            // ---- agregar texto / agregar anotar: se aceptan pero no hacen nada ----
+            if (automaticas.count(nombre)) {
+                std::string res = codigo[0].espacioAntes + "// agregar " + nombre;
+                for (const Token& t : tokens)
+                    if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+                salida.push_back(res);
+                seccion.push_back("cabecera");
+                continue;
+            }
             activadas.insert(nombre);
 
             std::string res = codigo[0].espacioAntes + "#include " + bibliotecas[nombre];
@@ -405,8 +422,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                && codigo[5].valor == ")";
             if (!bienEscrito)
                 error(numLinea, "se escribe asi:  preguntar \"Cual es tu nombre? \" guardar (nombre)");
-            if (!activadas.count("texto"))
-                error(numLinea, "para usar 'preguntar' primero escribe: agregar texto");
+            usadas.insert("texto");
             std::string nombre = codigo[4].valor;
             if (!variables.count(nombre))
                 error(numLinea, "la variable '" + nombre + "' no existe, primero creala, por ejemplo:  anotar "
@@ -484,7 +500,9 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                     + palabrasViejas[t.valor]);
 
                 // ¿Esta activada su biblioteca?
-                if (necesita.count(t.valor) && !activadas.count(necesita[t.valor]))
+                if (necesita.count(t.valor) && automaticas.count(necesita[t.valor]))
+                    usadas.insert(necesita[t.valor]);
+                else if (necesita.count(t.valor) && !activadas.count(necesita[t.valor]))
                     error(numLinea, "para usar '" + t.valor + "' primero escribe: agregar "
                                     + necesita[t.valor]);
 
@@ -648,15 +666,28 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     if (!sangriaBloques.empty())
         error(lineaBloques.back(), "a este bloque le falta su ':' de cierre");
 
+    // ---- Bibliotecas automaticas: van arriba de todo ----
+    //   "#line 1" le dice a g++ que despues empieza la linea 1 de tu archivo
+    std::vector<std::string> arriba;
+    for (const std::string& b : automaticas)
+        if (usadas.count(b)) arriba.push_back("#include " + bibliotecas[b]);
+    if (!arriba.empty()) {
+        bibliotecasAutomaticas = true;
+        arriba.push_back("#line 1");
+    }
+
     // ---- Si el archivo tiene "iniciar", se queda tal cual ----
-    if (hayIniciar) return salida;
+    if (hayIniciar) {
+        arriba.insert(arriba.end(), salida.begin(), salida.end());
+        return arriba;
+    }
     mainAutomatico = true;
 
     // ---- Si NO tiene "iniciar": el traductor arma el main solito ----
     //   1) los agregar   2) las funciones   3) int main() { todo lo demas }
     // "#line N" le dice a g++ el numero de linea de tu archivo .lux,
     // asi los errores de g++ siguen mostrando tus numeros de linea.
-    std::vector<std::string> final;
+    std::vector<std::string> final = arriba;
     int anterior = 0;                 // ultima linea de tu archivo que se puso
     auto poner = [&](const std::string& queSeccion, const std::string& sangriaExtra) {
         for (size_t i = 0; i < salida.size(); i++) {
@@ -739,7 +770,7 @@ int main(int argc, char* argv[]) {
     // Con el main automatico las lineas cambian de lugar en el .cpp:
     // g++ dice bien tu numero de linea, pero el pedazo de codigo que muestra
     // seria otro. Por eso se le pide que no lo muestre.
-    if (mainAutomatico) compilar += " -fno-diagnostics-show-caret";
+    if (mainAutomatico || bibliotecasAutomaticas) compilar += " -fno-diagnostics-show-caret";
 
     std::cout << "Compilando..." << std::endl;
     if (std::system(compilar.c_str()) != 0) {
