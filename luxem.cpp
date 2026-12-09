@@ -42,6 +42,9 @@ std::map<std::string, std::string> traducciones = {
     {"anotar",   "std::string"},
     {"caracter", "char"},
     {"terminar", "break"},
+    {"y",        "&&"},
+    {"o",        "||"},
+    {"no",       "!"},
     {"real",     "true"},
     {"cero",     "false"},
     {"si",       "if"},
@@ -803,6 +806,22 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     }
                 }
 
+                // ---- y / o / no  ->  && / || / ! ----
+                if (t.valor == "y" || t.valor == "o" || t.valor == "no") {
+                    bool esNombre = k > 0 && (tiposFuncion.count(tokens[k - 1].valor)
+                                    || (tokens[k - 1].valor == "," && tiposFuncion.count(codigo[0].valor)
+                                        && profundidad == profundidadLinea));
+                    if (esNombre)
+                        error(numLinea, "'" + t.valor + "' no se puede usar como nombre de variable"
+                                        " (es una palabra de Luxem), usa otro nombre");
+                    // no: solo con logic
+                    if (t.valor == "no" && k < ultimoCodigo && tokens[k + 1].tipo == "palabra"
+                        && variables.count(tokens[k + 1].valor) && variables[tokens[k + 1].valor] != "logic")
+                        error(numLinea, "'no' solo va con logic: '" + tokens[k + 1].valor + "' es "
+                                        + variables[tokens[k + 1].valor]
+                                        + "  (para comparar usa !=, por ejemplo:  si vida != 10 :)");
+                }
+
                 if (traducciones.count(t.valor)) traducido = traducciones[t.valor];
 
                 // ---- fracc / fracg ----
@@ -816,6 +835,10 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 if (t.valor == "fracc" && k == 0) traducido = tipoFraccLinea;
             }
             else if (t.tipo == "simbolo") {
+                // ---- &&  ||  ! : solo con agregar avanzado (lo normal es  y  o  no) ----
+                if ((t.valor == "&&" || t.valor == "||" || t.valor == "!") && !activadas.count("avanzado"))
+                    error(numLinea, "para usar '" + t.valor + "' primero escribe: agregar avanzado  (o usa:  "
+                                    + std::string(t.valor == "&&" ? "y" : t.valor == "||" ? "o" : "no") + ")");
                 if (t.valor == "/" && castDivision != "") traducido = "/ " + castDivision;
                 else if (t.valor == "(") profundidad++;
                 else if (t.valor == ")") profundidad--;
