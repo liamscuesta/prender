@@ -269,6 +269,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     // Sirve para revisar  "repetir vueltas veces"  y  "preguntar ... guardar (nombre)"
     std::map<std::string, std::string> variables;
 
+    // Variables especiales: se crean entre parentesis y pueden tener nombre de palabra de Luxem
+    //   fracc (y) = 56 / 15        si (si) == 5 :
+    // Despues, (y) siempre es la variable;  y  sin parentesis sigue siendo "y" (&&)
+    std::set<std::string> especiales;
+
     // ---- fracc automatico ----
     // tipoReal: lo que el traductor eligio para cada variable:  nombre -> "float" o "double"
     std::map<std::string, std::string> tipoReal;
@@ -309,8 +314,11 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     // fracc x  (sin valor): se mira la primera vez que x recibe algo mas abajo
     auto tipoMasAbajo = [&](const std::string& nombre, size_t desde) -> std::string {
         for (size_t m = desde + 1; m < codigoDe.size(); m++) {
-            const std::vector<Token>& c = codigoDe[m];
+            std::vector<Token> c = codigoDe[m];
             if (c.empty()) continue;
+            // (x) = ...  se mira igual que  x = ...
+            if (c.size() >= 3 && c[0].valor == "(" && c[1].valor == nombre && c[2].valor == ")")
+                c.erase(c.begin(), c.begin() + 3), c.insert(c.begin(), codigoDe[m][1]);
             if (c[0].valor == "preguntar" && c.size() >= 5 && c[4].valor == nombre)
                 return "double";             // no se sabe que va a escribir la persona
             if (c.size() >= 3 && c[0].valor == nombre && c[1].valor == "=") {
@@ -475,7 +483,10 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
         std::string castDivision = "";          // se pone despues de cada '/'
         if (!activadas.count("avanzado")) {
             bool esFuncion = codigo.size() >= 3 && codigo[2].valor == "(";
-            if (codigo[0].valor == "fracc" && codigo.size() >= 2 && codigo[1].tipo == "palabra" && !esFuncion) {
+            bool esEspecial = codigo.size() >= 4 && codigo[1].valor == "(" && codigo[2].tipo == "palabra"
+                              && codigo[3].valor == ")";
+            if (codigo[0].valor == "fracc" && codigo.size() >= 2 && (codigo[1].tipo == "palabra" || esEspecial)
+                && !esFuncion) {
                 // Separar las variables:  fracc a = 1.5, b
                 std::vector<std::string> nombres;
                 size_t i = 1;
@@ -483,9 +494,13 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 if (codigo.back().valor == ";" || codigo.back().valor == ":") fin--;
                 while (i < fin) {
                     std::string nombre = codigo[i].valor;
+                    size_t j = i + 1;
+                    if (nombre == "(" && i + 2 < fin && codigo[i + 2].valor == ")") {   // (y)
+                        nombre = codigo[i + 1].valor;
+                        j = i + 3;
+                    }
                     nombres.push_back(nombre);
                     std::vector<Token> valor;
-                    size_t j = i + 1;
                     bool tieneValor = (j < fin && codigo[j].valor == "=");
                     if (tieneValor) j++;
                     int d = 0;
@@ -506,10 +521,15 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 castDivision = "(" + tipoFraccLinea + ")";
             }
             // y = 15 / 56   donde y es fracc:  la division tambien se arregla
-            if (codigo.size() >= 2 && variablesFracc.count(codigo[0].valor)
-                && (codigo[1].valor == "=" || codigo[1].valor == "+=" || codigo[1].valor == "-="
-                    || codigo[1].valor == "*=" || codigo[1].valor == "/="))
-                castDivision = "(" + tipoReal[codigo[0].valor] + ")";
+            //   (y) = 15 / 56   tambien
+            size_t a = 0;
+            if (codigo.size() >= 4 && codigo[0].valor == "(" && codigo[2].valor == ")"
+                && especiales.count(codigo[1].valor)) a = 1;
+            size_t signo = (a == 1) ? 3 : 1;
+            if (codigo.size() > signo && variablesFracc.count(codigo[a].valor)
+                && (codigo[signo].valor == "=" || codigo[signo].valor == "+=" || codigo[signo].valor == "-="
+                    || codigo[signo].valor == "*=" || codigo[signo].valor == "/="))
+                castDivision = "(" + tipoReal[codigo[a].valor] + ")";
         }
 
         // ---- El ';' del final lo pone el traductor ----
@@ -594,6 +614,22 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
         //      ->  std::cout << "Tienes " << (vida) << " vidas" << std::endl;
         // Cada cosa que se muestra es: un "texto", algo entre ( ), ren, logicalfa o nologicalfa.
         // Antes de cada una el traductor pone el <<
+        // ---- Variables especiales en esta linea:  (y)  ----
+        //   numen (si) = 4  la crea;  despues  (si)  es la variable
+        std::set<size_t> nombreEspecial;     // posicion del nombre (no se traduce)
+        for (size_t k = 1; k + 1 <= ultimoCodigo; k++) {
+            if (tokens[k].tipo != "palabra" || tokens[k - 1].valor != "(" || tokens[k + 1].valor != ")")
+                continue;
+            bool crea = k >= 2 && (tiposFuncion.count(tokens[k - 2].valor)
+                                   || (tokens[k - 2].valor == "," && tiposFuncion.count(codigo[0].valor)));
+            if (crea && tokens[k - 2].valor != "nulo") {
+                std::string tipo = tokens[k - 2].valor == "," ? codigo[0].valor : tokens[k - 2].valor;
+                especiales.insert(tokens[k].valor);
+                variables[tokens[k].valor] = tipo;
+            }
+            if (especiales.count(tokens[k].valor)) nombreEspecial.insert(k);
+        }
+
         std::set<size_t> ponerFlechas;
         std::set<size_t> masDecimales;      // ( ... ) con un double: empieza std::setprecision(15)
         std::set<size_t> finMasDecimales;   // y aqui vuelve a std::setprecision(6)
@@ -626,6 +662,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     // Si adentro hay una variable double: se ensenan todos los decimales
                     for (size_t m = k + 1; m < j; m++)
                         if (tokens[m].tipo == "palabra" && tipoReal.count(tokens[m].valor)
+                            && (!traducciones.count(tokens[m].valor) || nombreEspecial.count(m))
                             && tipoReal[tokens[m].valor] == "double") {
                             masDecimales.insert(k);
                             finMasDecimales.insert(j);
@@ -654,6 +691,9 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
 
             if (t.tipo == "comentario") {
                 traducido = "//" + t.valor;
+            }
+            else if (nombreEspecial.count(k)) {
+                // (y): es la variable, no la palabra de Luxem
             }
             else if (t.tipo == "palabra") {
                 // ¿Esta activada su biblioteca?
@@ -728,7 +768,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     if (ultimo != ":")
                         error(numLinea, "al final va ':'  ->  " + ejemplo);
                     size_t ini = 3;
-                    if (tokens[ini].valor == "(") {
+                    if (tokens[ini].valor == "(" && !nombreEspecial.count(ini + 1)) {
                         int d = 0;
                         size_t cierre = ini;
                         for (size_t j = ini; j < ultimoCodigo; j++) {
@@ -785,7 +825,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     bool terminaEnBloque = (ultimo == ":");
                     size_t fin = terminaEnBloque ? ultimoCodigo : ultimoCodigo + 1;   // donde termina la condicion
                     bool entreParentesis = false;
-                    if (tokens[ini].valor == "(") {
+                    if (tokens[ini].valor == "(" && !nombreEspecial.count(ini + 1)) {
                         int d = 0;
                         size_t cierre = ini;
                         for (size_t j = ini; j < fin; j++) {
@@ -813,7 +853,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                         && profundidad == profundidadLinea));
                     if (esNombre)
                         error(numLinea, "'" + t.valor + "' no se puede usar como nombre de variable"
-                                        " (es una palabra de Luxem), usa otro nombre");
+                                        " (es una palabra de Luxem): usa otro nombre o escribelo entre parentesis:  numen ("
+                                        + t.valor + ") = 5");
                     // no: solo con logic
                     if (t.valor == "no" && k < ultimoCodigo && tokens[k + 1].tipo == "palabra"
                         && variables.count(tokens[k + 1].valor) && variables[tokens[k + 1].valor] != "logic")
