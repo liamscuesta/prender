@@ -40,6 +40,8 @@ std::map<std::string, std::string> traducciones = {
     {"fracg",    "double"},
     {"logic",    "bool"},
     {"anotar",   "std::string"},
+    {"caracter", "char"},
+    {"terminar", "break"},
     {"real",     "true"},
     {"cero",     "false"},
     {"si",       "if"},
@@ -169,6 +171,20 @@ std::vector<Token> separarEnTokens(const std::string& linea, int numLinea) {
             t.tipo = "texto";
             t.valor = linea.substr(inicio, i - inicio);
         }
+        else if (c == '\'') {
+            // ---- CARACTER entre comillas simples: 'a' ----
+            size_t inicio = i;
+            i++;
+            while (i < linea.size() && linea[i] != '\'') {
+                if (linea[i] == '\\') i++;     // saltar \' o \n dentro
+                i++;
+            }
+            if (i >= linea.size()) error(numLinea, "falta cerrar la comilla simple '");
+            i++;                                // la comilla de cierre
+            t.tipo = "caracter";
+            t.valor = linea.substr(inicio, i - inicio);
+            if (t.valor == "''") error(numLinea, "entre las comillas simples va una letra:  'a'");
+        }
         else if (c == '\\' && i + 1 < linea.size() && linea[i + 1] == '\\') {
             // ---- COMENTARIO  \\  : todo lo que queda de la linea ----
             t.tipo = "comentario";
@@ -228,6 +244,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     // Bloques abiertos con ':'  (sangria y linea donde se abrieron)
     std::vector<int> sangriaBloques;
     std::vector<int> lineaBloques;
+    std::vector<std::string> tipoBloques;   // "en caso de", "repetir", "mientras" u otro ("")
 
     // Para saber que significa cada '//'
     std::string modoFlujo = "";       // "<<" despues de mostrar, ">>" despues de ect
@@ -243,7 +260,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
     bool hayIniciar = false;          // el archivo tiene "iniciar"
     bool dentroFuncion = false;       // estamos dentro de una funcion del usuario
     bool yaHayCodigo = false;         // ya paso la primera linea de codigo
-    std::set<std::string> tiposFuncion = {"nulo", "numen", "fracc", "fracg", "logic", "anotar"};
+    std::set<std::string> tiposFuncion = {"nulo", "numen", "fracc", "fracg", "logic", "anotar", "caracter"};
 
     // Variables que se han creado:  nombre -> tipo  (numen, anotar...)
     // Sirve para revisar  "repetir vueltas veces"  y  "preguntar ... guardar (nombre)"
@@ -339,6 +356,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                 + std::to_string(lineaBloques.back()) + " donde se abrio el bloque");
             sangriaBloques.pop_back();
             lineaBloques.pop_back();
+            tipoBloques.pop_back();
             modoFlujo = "";
 
             std::string res = codigo[0].espacioAntes + "}";
@@ -365,6 +383,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                 + std::to_string(lineaBloques.back()) + " donde se abrio el bloque");
             sangriaBloques.pop_back();
             lineaBloques.pop_back();
+            tipoBloques.pop_back();
             modoFlujo = "";
 
             cierreAntes = tokens[0].espacioAntes + "}";
@@ -506,6 +525,40 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                               && codigo[1].tipo == "palabra"
                               && codigo[2].valor == "("
                               && ultimo == ":";
+
+        // ---- caso 1 :   ->  case 1:        por defecto :   ->  default: ----
+        //      van dentro de  en caso de  y no abren bloque (no llevan ':' de cierre)
+        bool esCaso = codigo[0].valor == "caso";
+        bool esPorDefecto = codigo[0].valor == "por" && codigo.size() >= 2 && codigo[1].valor == "defecto";
+        if (esCaso || esPorDefecto) {
+            std::string nombre = esCaso ? "caso" : "por defecto";
+            if (cierreAntes != "")
+                error(numLinea, "'" + nombre + "' no va despues de ':'");
+            if (tipoBloques.empty() || tipoBloques.back() != "en caso de")
+                error(numLinea, "'" + nombre + "' va dentro de  en caso de ... :");
+            std::string res = codigo[0].espacioAntes;
+            if (esCaso) {
+                if (codigo.size() < 3 || ultimo != ":")
+                    error(numLinea, "se escribe asi:  caso 1 :");
+                res += "case";
+                for (size_t k = 1; k + 1 < codigo.size(); k++) {
+                    if (codigo[k].valor == ":")
+                        error(numLinea, "se escribe asi:  caso 1 :");
+                    res += codigo[k].espacioAntes + codigo[k].valor;
+                }
+                res += ":";
+            } else {
+                if (codigo.size() != 3 || ultimo != ":")
+                    error(numLinea, "se escribe asi:  por defecto :");
+                res += "default:";
+            }
+            for (const Token& t : tokens)
+                if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
+            salida.push_back(res);
+            seccion.push_back(dentroFuncion ? "funcion" : "main");
+            yaHayCodigo = true;
+            continue;
+        }
 
         // ---- preguntar "texto" guardar (variable) ----
         //      ->  std::cout << "texto"; std::cin >> variable;
@@ -662,6 +715,49 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     }
                 }
 
+                // ---- en caso de opcion :   ->  switch (opcion) { ----
+                if (t.valor == "en" && k == 0 && codigo.size() >= 2 && codigo[1].valor == "caso") {
+                    std::string ejemplo = "en caso de opcion :";
+                    if (codigo.size() < 3 || codigo[2].valor != "de")
+                        error(numLinea, "se escribe asi:  " + ejemplo);
+                    if (codigo.size() == 3 || codigo[3].valor == ":")
+                        error(numLinea, "falta la variable, se escribe asi:  " + ejemplo);
+                    if (ultimo != ":")
+                        error(numLinea, "al final va ':'  ->  " + ejemplo);
+                    size_t ini = 3;
+                    if (tokens[ini].valor == "(") {
+                        int d = 0;
+                        size_t cierre = ini;
+                        for (size_t j = ini; j < ultimoCodigo; j++) {
+                            if (tokens[j].valor == "(") d++;
+                            if (tokens[j].valor == ")") { d--; if (d == 0) { cierre = j; break; } }
+                        }
+                        if (cierre == ultimoCodigo - 1 && !activadas.count("avanzado"))
+                            error(numLinea, "para escribirlo entre parentesis primero escribe: agregar avanzado"
+                                            "  (o escribelo sin parentesis:  " + ejemplo + ")");
+                        if (cierre == ultimoCodigo - 1) ini = std::string::npos;   // ya trae sus ( )
+                    }
+                    if (ini != std::string::npos) {
+                        abrirParen = 3;
+                        cerrarParen = ultimoCodigo;
+                    }
+                    res += t.espacioAntes + "switch";
+                    k += 2;   // ya se usaron "caso" y "de"
+                    continue;
+                }
+                if (t.valor == "caso" || (t.valor == "por" && k < ultimoCodigo && tokens[k + 1].valor == "defecto"))
+                    error(numLinea, "'" + std::string(t.valor == "caso" ? "caso" : "por defecto")
+                                    + "' va al principio de la linea:  caso 1 :");
+
+                // ---- terminar: sale de  en caso de, mientras o repetir ----
+                if (t.valor == "terminar") {
+                    bool dentro = false;
+                    for (const std::string& b : tipoBloques)
+                        if (b != "") dentro = true;
+                    if (!dentro)
+                        error(numLinea, "'terminar' solo va dentro de  en caso de, mientras o repetir");
+                }
+
                 if (t.valor == "mostrar" && k != 0)
                     error(numLinea, "mostrar va al principio de la linea:  mostrar \"hola\"");
 
@@ -750,6 +846,12 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     traducido = "{";
                     sangriaBloques.push_back(sangria);
                     lineaBloques.push_back(numLinea);
+                    if (codigo[0].valor == "en" && codigo.size() >= 2 && codigo[1].valor == "caso")
+                        tipoBloques.push_back("en caso de");
+                    else if (codigo[0].valor == "repetir" || codigo[0].valor == "mientras")
+                        tipoBloques.push_back(codigo[0].valor);
+                    else
+                        tipoBloques.push_back("");
                     modoFlujo = "";
                 }
             }
