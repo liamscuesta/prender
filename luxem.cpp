@@ -500,6 +500,14 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     nombres.push_back(nombre);
                     std::vector<Token> valor;
                     size_t j = i + 1;
+                    // array:  fracc notas[3] = {...}   se salta el [3]
+                    if (j < fin && codigo[j].valor == "[") {
+                        int dc = 0;
+                        for (; j < fin; j++) {
+                            if (codigo[j].valor == "[") dc++;
+                            if (codigo[j].valor == "]") { dc--; if (dc == 0) { j++; break; } }
+                        }
+                    }
                     bool tieneValor = (j < fin && codigo[j].valor == "=");
                     if (tieneValor) j++;
                     int d = 0;
@@ -510,6 +518,24 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                         valor.push_back(codigo[j]);
                     }
                     std::string tipo = tieneValor ? tipoDeValor(valor, usandoFracg) : tipoMasAbajo(nombre, n);
+                    // {1.5, 3.123456789}: si al menos un numero es double, todo el array es double
+                    if (tieneValor && !valor.empty() && valor[0].valor == "{" && valor.back().valor == "}") {
+                        tipo = "float";
+                        std::vector<Token> uno;
+                        int dv = 0;
+                        for (size_t m = 1; m < valor.size(); m++) {
+                            const std::string& v = valor[m].valor;
+                            bool corta = (m == valor.size() - 1) || (v == "," && dv == 0);
+                            if (corta) {
+                                if (!uno.empty() && tipoDeValor(uno, usandoFracg) == "double") tipo = "double";
+                                uno.clear();
+                                continue;
+                            }
+                            if (v == "(" || v == "{" || v == "[") dv++;
+                            if (v == ")" || v == "}" || v == "]") dv--;
+                            uno.push_back(valor[m]);
+                        }
+                    }
                     if (tipo == "double") tipoFraccLinea = "double";
                     i = j + 1;
                 }
