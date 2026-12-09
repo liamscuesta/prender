@@ -504,8 +504,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                     if (tieneValor) j++;
                     int d = 0;
                     for (; j < fin; j++) {
-                        if (codigo[j].valor == "(") d++;
-                        if (codigo[j].valor == ")") d--;
+                        if (codigo[j].valor == "(" || codigo[j].valor == "{" || codigo[j].valor == "[") d++;
+                        if (codigo[j].valor == ")" || codigo[j].valor == "}" || codigo[j].valor == "]") d--;
                         if (codigo[j].valor == "," && d == 0) break;
                         valor.push_back(codigo[j]);
                     }
@@ -520,9 +520,18 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                 castDivision = "(" + tipoFraccLinea + ")";
             }
             // y = 15 / 56   donde y es fracc:  la division tambien se arregla
-            if (codigo.size() >= 2 && variablesFracc.count(codigo[0].valor)
-                && (codigo[1].valor == "=" || codigo[1].valor == "+=" || codigo[1].valor == "-="
-                    || codigo[1].valor == "*=" || codigo[1].valor == "/="))
+            //   notas[0] = 1 / 3  (una cajita de un array):  el signo va despues del ]
+            size_t signo = 1;
+            if (codigo.size() >= 2 && codigo[1].valor == "[") {
+                int d = 0;
+                for (size_t j = 1; j < codigo.size(); j++) {
+                    if (codigo[j].valor == "[") d++;
+                    if (codigo[j].valor == "]") { d--; if (d == 0) { signo = j + 1; break; } }
+                }
+            }
+            if (codigo.size() > signo && variablesFracc.count(codigo[0].valor)
+                && (codigo[signo].valor == "=" || codigo[signo].valor == "+=" || codigo[signo].valor == "-="
+                    || codigo[signo].valor == "*=" || codigo[signo].valor == "/="))
                 castDivision = "(" + tipoReal[codigo[0].valor] + ")";
         }
 
@@ -580,6 +589,18 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
         // ---- preguntar "texto" guardar (variable) ----
         //      ->  std::cout << "texto"; std::cin >> variable;
         if (codigo[0].valor == "preguntar") {
+            // guardar (puntos[i]):  lo que esta entre [ ] se copia
+            std::string cajita = "";
+            if (codigo.size() >= 9 && codigo[5].valor == "[" && codigo[codigo.size() - 2].valor == "]"
+                && codigo.back().valor == ")") {
+                for (size_t j = 5; j + 1 < codigo.size(); j++) {
+                    if (codigo[j].tipo == "especial" && !especiales.count(codigo[j].valor))
+                        error(numLinea, "la variable especial '#" + codigo[j].valor
+                                        + "' no existe, primero creala, por ejemplo:  numen #" + codigo[j].valor);
+                    cajita += (j == 5 ? "" : codigo[j].espacioAntes) + codigo[j].valor;
+                }
+                codigo.erase(codigo.begin() + 5, codigo.end() - 1);
+            }
             bool bienEscrito = (codigo.size() == 6 || (codigo.size() == 7 && codigo[6].valor == ";"))
                                && codigo[1].tipo == "texto"
                                && codigo[2].valor == "guardar"
@@ -587,7 +608,8 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                && (codigo[4].tipo == "palabra" || codigo[4].tipo == "especial")
                                && codigo[5].valor == ")";
             if (!bienEscrito)
-                error(numLinea, "se escribe asi:  preguntar \"Cual es tu nombre? \" guardar (nombre)");
+                error(numLinea, "se escribe asi:  preguntar \"Cual es tu nombre? \" guardar (nombre)"
+                                "  o  guardar (puntos[0])");
             usadas.insert("texto");
             std::string nombre = codigo[4].valor;
             if (codigo[4].tipo == "especial" && !especiales.count(nombre))
@@ -598,7 +620,7 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                                 + nombre);
 
             std::string res = cierreAntes + codigo[0].espacioAntes + "std::cout << " + codigo[1].valor
-                              + "; std::cin >> " + nombre + ";";
+                              + "; std::cin >> " + nombre + cajita + ";";
             for (const Token& t : tokens)
                 if (t.tipo == "comentario") res += t.espacioAntes + "//" + t.valor;
             salida.push_back(res);
