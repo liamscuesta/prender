@@ -770,8 +770,12 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                         traducido = "for";
                     } else {
                         // repetir 5 veces :   ->  for (int luxem_vuelta_N = 0; luxem_vuelta_N < 5; luxem_vuelta_N++) {
-                        if (k != 0 || codigo.size() != 4 || codigo[2].valor != "veces" || codigo[3].valor != ":")
-                            error(numLinea, "se escribe asi:  repetir 5 veces :");
+                        // repetir 5 veces con i :  ->  for (int i = 0; i < 5; i++) {
+                        bool conContador = codigo.size() == 6 && codigo[3].valor == "con"
+                                           && (codigo[4].tipo == "palabra" || codigo[4].tipo == "especial");
+                        if (k != 0 || (codigo.size() != 4 && !conContador) || codigo[2].valor != "veces"
+                            || codigo.back().valor != ":")
+                            error(numLinea, "se escribe asi:  repetir 5 veces :   o   repetir 5 veces con i :");
                         const Token& cuantas = tokens[k + 1];
                         if (cuantas.tipo == "numero") {
                             if (cuantas.valor.find('.') != std::string::npos)
@@ -787,9 +791,17 @@ std::vector<std::string> traducir(const std::vector<std::string>& lineas) {
                             error(numLinea, "se escribe asi:  repetir 5 veces :");
                         }
                         std::string v = "luxem_vuelta_" + std::to_string(numLinea);
+                        if (conContador) {
+                            v = codigo[4].valor;
+                            if (codigo[4].tipo == "palabra" && traducciones.count(v))
+                                error(numLinea, "'" + v + "' no se puede usar como nombre del contador"
+                                                " (es una palabra de Luxem): usa otro nombre o ponle #:  #" + v);
+                            if (codigo[4].tipo == "especial") especiales.insert(v);
+                            variables[v] = "numen";
+                        }
                         res += t.espacioAntes + "for (int " + v + " = 0; " + v + " < " + cuantas.valor
                                + "; " + v + "++)";
-                        k += 2;   // ya se usaron el numero y "veces"; sigue el ':'
+                        k += conContador ? 4 : 2;   // ya se usaron el numero y "veces" (y "con i"); sigue el ':'
                         continue;
                     }
                 }
